@@ -40,10 +40,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf rpm mpv
+      # The same package the app recommends, so this also checks that the app finds it.
+      - name: Install mpv on Windows
+        if: runner.os == 'Windows'
+        run: winget install --id shinchiro.mpv --exact --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
       - run: npm ci
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked -- --include-ignored
         working-directory: src-tauri
       - run: npm run tauri build
       - uses: actions/upload-artifact@v4

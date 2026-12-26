@@ -1,122 +1,346 @@
-//! Runs mpv in its own window and reports its state to the interface.
+//! Runs mpv inside the app window and reports its state to the interface.
 
 use std::{
     io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
     process::{Child, Stdio},
     sync::{mpsc, Mutex},
     thread,
+    time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::tools::{self, Tools};
+use crate::{
+    ipc,
+    tools::{self, Tools},
+    video_window::{Bounds, VideoWindow},
+};
 
-const PLAYING: &str = "HAIROHR_PLAYING";
-const MAX_HEIGHT: u32 = 1080;
+/// Properties the interface is kept up to date about.
+const OBSERVED: [&str; 12] = [
+    "time-pos",
+    "duration",
+    "demuxer-cache-time",
+    "pause",
+    "paused-for-cache",
+    "eof-reached",
+    "volume",
+    "mute",
+    "speed",
+    "height",
+    "sid",
+    "track-list",
+];
+
+/// Clicks and keys that land on the video instead of the interface.
+const BINDINGS: [(&str, &str); 14] = [
+    ("MBTN_LEFT", "cycle pause"),
+    ("MBTN_LEFT_DBL", "script-message fullscreen"),
+    ("WHEEL_UP", "add volume 5"),
+    ("WHEEL_DOWN", "add volume -5"),
+    ("SPACE", "cycle pause"),
+    ("k", "cycle pause"),
+    ("LEFT", "seek -5"),
+    ("RIGHT", "seek 5"),
+    ("j", "seek -10"),
+    ("l", "seek 10"),
+    ("UP", "add volume 5"),
+    ("DOWN", "add volume -5"),
+    ("m", "cycle mute"),
+    ("f", "script-message fullscreen"),
+];
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum PlayerStatus {
     Idle,
     Loading,
-    Playing { title: String, height: Option<u32> },
+    Ready,
     Error { message: String },
 }
 
+/// What the interface asks for when it starts a video.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayOptions {
+    max_height: u32,
+    volume: f64,
+    speed: f64,
+    /// Position in seconds, used when the quality changes mid-video.
+    start: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Control {
+    TogglePause,
+    ToggleMute,
+    SeekTo {
+        seconds: f64,
+    },
+    SeekBy {
+        seconds: f64,
+    },
+    Volume {
+        value: f64,
+    },
+    Speed {
+        value: f64,
+    },
+    /// `None` turns subtitles off.
+    Subtitles {
+        track: Option<i64>,
+    },
+}
+
+impl Control {
+    fn command(&self) -> Value {
+        match self {
+            Self::TogglePause => json!(["cycle", "pause"]),
+            Self::ToggleMute => json!(["cycle", "mute"]),
+            Self::SeekTo { seconds } => json!(["seek", seconds, "absolute"]),
+            Self::SeekBy { seconds } => json!(["seek", seconds, "relative"]),
+            Self::Volume { value } => json!(["set_property", "volume", value.clamp(0.0, 100.0)]),
+            Self::Speed { value } => json!(["set_property", "speed", value.clamp(0.25, 4.0)]),
+            Self::Subtitles { track: Some(id) } => json!(["set_property", "sid", id]),
+            Self::Subtitles { track: None } => json!(["set_property", "sid", "no"]),
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct Player(Mutex<Session>);
+pub struct Player {
+    session: Mutex<Session>,
+    window: Mutex<Option<VideoWindow>>,
+    bounds: Mutex<Bounds>,
+}
 
 #[derive(Default)]
 struct Session {
     /// Counts every start, so messages from a replaced player are ignored.
     id: u64,
-    child: Option<Child>,
+    running: Option<Running>,
+}
+
+struct Running {
+    child: Child,
+    address: PathBuf,
+}
+
+impl Running {
+    fn end(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        ipc::clean_up(&self.address);
+    }
 }
 
 impl Player {
     pub fn stop(&self) {
-        let mut session = self.0.lock().unwrap();
+        let mut session = self.session.lock().unwrap();
         session.id += 1;
-        if let Some(mut child) = session.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(running) = session.running.take() {
+            running.end();
         }
+        drop(session);
+        if let Some(window) = self.window.lock().unwrap().as_ref() {
+            window.hide();
+        }
+    }
+
+    pub fn control(&self, control: &Control) -> Result<(), String> {
+        let address = match &self.session.lock().unwrap().running {
+            Some(running) => running.address.clone(),
+            None => return Ok(()),
+        };
+        ipc::request(&address, &control.command()).map(drop)
+    }
+
+    pub fn set_bounds(&self, bounds: Bounds) {
+        *self.bounds.lock().unwrap() = bounds;
+        if let Some(window) = self.window.lock().unwrap().as_ref() {
+            window.set_bounds(bounds);
+        }
+    }
+
+    fn is_current(&self, id: u64) -> bool {
+        self.session.lock().unwrap().id == id
+    }
+
+    /// Prepares the video area and returns its id. Without X11 there is none,
+    /// and mpv falls back to a window of its own.
+    fn window_id(&self, app: &AppHandle) -> Option<i64> {
+        let mut window = self.window.lock().unwrap();
+        if window.is_none() {
+            match VideoWindow::create(app) {
+                Ok(created) => *window = Some(created),
+                Err(error) => eprintln!("Video opens in its own window: {error}"),
+            }
+        }
+        let window = window.as_ref()?;
+        window.set_bounds(*self.bounds.lock().unwrap());
+        Some(window.id())
     }
 }
 
-fn mpv_args(tools: &Tools, video_id: &str) -> Vec<String> {
-    vec![
+/// Skips AV1 where possible: many computers cannot decode it in hardware.
+fn format_selector(max_height: u32) -> String {
+    let limit = format!("[height<={max_height}]");
+    format!("bv*{limit}[vcodec!^=av01]+ba/bv*{limit}+ba/b{limit}/b")
+}
+
+fn mpv_args(
+    tools: &Tools,
+    video_id: &str,
+    options: &PlayOptions,
+    window: Option<i64>,
+    address: &Path,
+) -> Vec<String> {
+    let mut args = vec![
         // Ignore the user's own mpv and yt-dlp settings. They could contain
         // browser cookies that would link an account to HaiRohr.
         "--no-config".into(),
         "--ytdl-raw-options-append=ignore-config=".into(),
         format!("--ytdl-raw-options-append=js-runtimes={}", tools.js_runtime),
-        format!("--script-opts-append=ytdl_hook-ytdl_path={}", tools.yt_dlp.display()),
-        format!("--ytdl-format=bestvideo[height<={MAX_HEIGHT}]+bestaudio/best[height<={MAX_HEIGHT}]/best"),
+        format!(
+            "--script-opts-append=ytdl_hook-ytdl_path={}",
+            tools.yt_dlp.display()
+        ),
+        format!("--ytdl-format={}", format_selector(options.max_height)),
+        format!("--input-ipc-server={}", address.display()),
+        format!("--volume={}", options.volume.clamp(0.0, 100.0)),
+        format!("--speed={}", options.speed.clamp(0.25, 4.0)),
+        format!("--start={}", options.start.max(0.0)),
+        "--volume-max=100".into(),
         "--hwdec=auto-safe".into(),
-        "--autofit-larger=85%x85%".into(),
-        "--title=${media-title}".into(),
+        "--keep-open=yes".into(),
+        "--sid=no".into(),
+        "--osc=no".into(),
+        "--osd-level=0".into(),
+        "--input-default-bindings=no".into(),
         "--input-terminal=no".into(),
         "--term-status-msg=".into(),
-        "--msg-level=all=info".into(),
-        format!("--term-playing-msg={PLAYING} ${{current-tracks/video/demux-h}} ${{media-title}}"),
+        "--msg-level=all=error".into(),
+        "--title=HaiRohr".into(),
+        "--audio-client-name=HaiRohr".into(),
+    ];
+    args.extend(window.map(|id| format!("--wid={id}")));
+    if cfg!(target_os = "linux") && window.is_some() {
+        // Other outputs, such as SDL, ignore `--wid` and open their own window.
+        args.push("--vo=gpu-next,gpu,x11".into());
+    }
+    args.extend([
         "--".into(),
         format!("ytdl://https://www.youtube.com/watch?v={video_id}"),
-    ]
+    ]);
+    args
 }
 
-fn parse_playing(line: &str) -> Option<PlayerStatus> {
-    let rest = line.trim().strip_prefix(PLAYING)?.trim_start();
-    let (height, title) = rest.split_once(' ').unwrap_or((rest, ""));
-    Some(PlayerStatus::Playing {
-        title: title.to_owned(),
-        height: height.parse().ok(),
-    })
-}
-
-/// Shortens "[ytdl_hook] ERROR: [youtube] abc: Video unavailable" to the readable part.
-fn parse_error(line: &str) -> Option<String> {
-    let (_, message) = line.split_once("ERROR: ")?;
-    let message = match message
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(": "))
-    {
-        Some((_, text)) => text,
-        None => message,
-    };
-    Some(message.trim().to_owned())
-}
-
-pub fn play(app: &AppHandle, video_id: &str) -> Result<(), String> {
+pub fn play(app: &AppHandle, video_id: &str, options: &PlayOptions) -> Result<(), String> {
     let player = app.state::<Player>();
-    player.stop();
-
     let tools = tools::locate().ok_or("A program needed for playback is missing.")?;
-    let mut child = tools::command(&tools.mpv)
-        .args(mpv_args(&tools, video_id))
+    let window = player.window_id(app);
+
+    let mut session = player.session.lock().unwrap();
+    if let Some(previous) = session.running.take() {
+        previous.end();
+    }
+    session.id += 1;
+    let id = session.id;
+    let address = ipc::address(id);
+
+    let mut command = tools::command(&tools.mpv);
+    if cfg!(target_os = "linux") && window.is_some() {
+        // Embedding only works through X11, so mpv must not find Wayland.
+        command
+            .env("WAYLAND_DISPLAY", "hairohr-disabled")
+            .env("XDG_SESSION_TYPE", "x11");
+    }
+    let mut child = command
+        .args(mpv_args(&tools, video_id, options, window, &address))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("mpv could not start: {error}"))?;
-
     let lines = read_lines(child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let id = {
-        let mut session = player.0.lock().unwrap();
-        // Two quick clicks: the later start replaces the earlier one.
-        if let Some(mut previous) = session.child.replace(child) {
-            let _ = previous.kill();
-            let _ = previous.wait();
-        }
-        session.id += 1;
-        session.id
-    };
-    let _ = app.emit("player-status", PlayerStatus::Loading);
+    session.running = Some(Running {
+        child,
+        address: address.clone(),
+    });
+    drop(session);
 
-    let app = app.clone();
-    thread::spawn(move || watch(&app, id, lines));
+    let _ = app.emit("player-status", PlayerStatus::Loading);
+    let handle = app.clone();
+    thread::spawn(move || watch_events(&handle, id, &address));
+    let handle = app.clone();
+    thread::spawn(move || watch_exit(&handle, id, lines));
     Ok(())
+}
+
+/// Forwards mpv's properties and clicks to the interface until mpv exits.
+fn watch_events(app: &AppHandle, id: u64, address: &Path) {
+    let player = app.state::<Player>();
+    let Ok(mut connection) = ipc::Connection::open(address, Duration::from_secs(10)) else {
+        return;
+    };
+    for (key, command) in BINDINGS.iter().chain(&[("ESC", "script-message escape")]) {
+        let _ = connection.send(&json!(["keybind", key, command]));
+    }
+    for property in OBSERVED.iter().chain(&["mouse-pos"]) {
+        let _ = connection.send(&json!(["observe_property", 1, property]));
+    }
+
+    let mut last_tick = None;
+    while let Some(message) = connection.next() {
+        if !player.is_current(id) {
+            return;
+        }
+        match message["event"].as_str() {
+            Some("file-loaded") => {
+                let _ = app.emit("player-status", PlayerStatus::Ready);
+                let _ = app.emit("player-details", details(address));
+            }
+            Some("client-message") => {
+                let _ = app.emit("player-message", &message["args"][0]);
+            }
+            Some("property-change") if message["name"] == "mouse-pos" => {
+                let _ = app.emit("player-message", "mouse");
+            }
+            Some("property-change") => {
+                // The position changes with every frame. Four updates a second are enough.
+                if message["name"] == "time-pos" {
+                    let tick = message["data"]
+                        .as_f64()
+                        .map(|seconds| (seconds * 4.0) as i64);
+                    if tick == last_tick {
+                        continue;
+                    }
+                    last_tick = tick;
+                }
+                let property = json!({ "name": message["name"], "value": message["data"] });
+                let _ = app.emit("player-property", property);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Title and channel of the current video. Older mpv versions only know the title.
+fn details(address: &Path) -> Value {
+    let get = |property: &str| ipc::request(address, &json!(["get_property", property])).ok();
+    let info: Value = get("user-data/mpv/ytdl/json-subprocess-result")
+        .and_then(|result| serde_json::from_str(result["stdout"].as_str()?).ok())
+        .unwrap_or_default();
+    let channel = if info["channel"].is_string() {
+        &info["channel"]
+    } else {
+        &info["uploader"]
+    };
+    json!({ "title": get("media-title"), "channel": channel })
 }
 
 fn read_lines(
@@ -144,44 +368,33 @@ fn read_lines(
     receiver
 }
 
-/// Runs until mpv exits and reports start, errors and end.
-fn watch(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
+/// Waits until mpv exits and reports the reason if it was an error.
+fn watch_exit(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
     let player = app.state::<Player>();
-    let mut started = false;
-    let mut last_error = None;
+    let error = lines
+        .iter()
+        .filter_map(|line| tools::readable_error(&line))
+        .last();
 
-    for line in lines {
-        if let Some(status) = parse_playing(&line) {
-            started = true;
-            if player.0.lock().unwrap().id == id {
-                let _ = app.emit("player-status", status);
-            }
-        } else if let Some(message) = parse_error(&line) {
-            last_error = Some(message);
-        }
-    }
-
-    let mut session = player.0.lock().unwrap();
+    let mut session = player.session.lock().unwrap();
     if session.id != id {
         return;
     }
-    let success = session
-        .child
-        .take()
-        .and_then(|mut child| child.wait().ok())
-        .is_some_and(|status| status.success());
+    let Some(mut running) = session.running.take() else {
+        return;
+    };
+    let success = running.child.wait().is_ok_and(|status| status.success());
+    ipc::clean_up(&running.address);
     drop(session);
 
     let status = if success {
         PlayerStatus::Idle
     } else {
-        let fallback = if started {
-            "Playback stopped unexpectedly."
-        } else {
-            "The video could not be loaded."
-        };
+        let detail = error.unwrap_or_default();
         PlayerStatus::Error {
-            message: last_error.map_or(fallback.into(), |detail| format!("{fallback} {detail}")),
+            message: format!("The video could not be played. {detail}")
+                .trim_end()
+                .to_owned(),
         }
     };
     let _ = app.emit("player-status", status);
@@ -192,24 +405,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_playing_line() {
-        match parse_playing("HAIROHR_PLAYING 1080 A title: part 2\n") {
-            Some(PlayerStatus::Playing { title, height }) => {
-                assert_eq!(title, "A title: part 2");
-                assert_eq!(height, Some(1080));
-            }
-            _ => panic!("not recognised"),
-        }
-    }
-
-    #[test]
-    fn shortens_errors() {
-        let line = "[ytdl_hook] ERROR: [youtube] abc_DEF-123: Video unavailable\n";
-        assert_eq!(parse_error(line).as_deref(), Some("Video unavailable"));
+    fn reads_controls_from_the_interface() {
+        let parse = |value| serde_json::from_value::<Control>(value).unwrap().command();
         assert_eq!(
-            parse_error("ERROR: No network").as_deref(),
-            Some("No network")
+            parse(json!({ "type": "togglePause" })),
+            json!(["cycle", "pause"])
         );
-        assert_eq!(parse_error("all good"), None);
+        assert_eq!(
+            parse(json!({ "type": "volume", "value": 250 })),
+            json!(["set_property", "volume", 100.0])
+        );
+        assert_eq!(
+            parse(json!({ "type": "subtitles", "track": null })),
+            json!(["set_property", "sid", "no"])
+        );
     }
 }

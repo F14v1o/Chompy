@@ -55,7 +55,7 @@ pub fn search_path() -> OsString {
     env::join_paths(dirs).unwrap_or(current)
 }
 
-fn find(program: &str) -> Option<PathBuf> {
+pub fn find(program: &str) -> Option<PathBuf> {
     which::which_in_global(program, Some(search_path()))
         .ok()?
         .next()
@@ -73,6 +73,21 @@ pub fn locate() -> Option<Tools> {
         yt_dlp: find("yt-dlp")?,
         js_runtime: find_js_runtime()?.1,
     })
+}
+
+impl Tools {
+    /// A yt-dlp call that ignores the user's own settings, which could contain
+    /// browser cookies.
+    pub fn yt_dlp_command(&self) -> Command {
+        let mut command = command(&self.yt_dlp);
+        command.args([
+            "--ignore-config",
+            "--no-warnings",
+            "--js-runtimes",
+            self.js_runtime,
+        ]);
+        command
+    }
 }
 
 /// Builds a command with a clean environment.
@@ -107,6 +122,19 @@ pub fn command(program: &Path) -> Command {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// Shortens "ERROR: [youtube] abc: Video unavailable" to the readable part.
+pub fn readable_error(line: &str) -> Option<String> {
+    let (_, message) = line.split_once("ERROR: ")?;
+    let message = match message
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(": "))
+    {
+        Some((_, text)) => text,
+        None => message,
+    };
+    Some(message.trim().to_owned())
 }
 
 fn version(program: &Path) -> Option<String> {
@@ -195,6 +223,17 @@ mod tests {
             Some("2.6.6")
         );
         assert_eq!(first_version("nothing"), None);
+    }
+
+    #[test]
+    fn shortens_errors() {
+        let line = "[ytdl_hook] ERROR: [youtube] abc_DEF-123: Video unavailable\n";
+        assert_eq!(readable_error(line).as_deref(), Some("Video unavailable"));
+        assert_eq!(
+            readable_error("ERROR: No network").as_deref(),
+            Some("No network")
+        );
+        assert_eq!(readable_error("all good"), None);
     }
 
     #[test]

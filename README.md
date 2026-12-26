@@ -1,8 +1,24 @@
+<img src="app-icon.png" alt="" width="160">
+
 # HaiRohr
 
 Lightweight, distraction-free video player for Windows and Linux. No account, no ads, no Shorts.
 
-Status: stage 1, the player test. Paste a video link and the video plays in its own window.
+Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no recommendations, no comments, no autoplay. Light and dark mode are included.
+
+Status: early development. Subscriptions, playlists and history are not available yet.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space or K | Play or pause |
+| Left, Right | Seek 5 seconds |
+| J, L | Seek 10 seconds |
+| Up, Down | Volume |
+| M | Mute |
+| F or double-click | Full screen |
+| Esc | Leave full screen, then go back |
 
 ## Requirements
 
@@ -28,17 +44,22 @@ npm install
 npm run tauri dev
 ```
 
-Tests: run `cargo test` in `src-tauri`.
+Tests: run `cargo test` in `src-tauri`. Add `-- --include-ignored` for the test that needs mpv.
 
 ## Structure
 
 | File | Purpose |
 | --- | --- |
-| `src/App.tsx` | Interface |
+| `src/App.tsx` | Start page and search |
+| `src/Watch.tsx` | Video view |
+| `src/Controls.tsx` | Player controls |
 | `src/Legal.tsx` | Legal page |
 | `src-tauri/src/link.rs` | Validates links and extracts the video ID |
+| `src-tauri/src/search.rs` | Searches with yt-dlp and filters out Shorts |
 | `src-tauri/src/tools.rs` | Finds mpv, yt-dlp and the JavaScript runtime |
 | `src-tauri/src/player.rs` | Runs mpv and reports its state |
+| `src-tauri/src/ipc.rs` | Sends commands to mpv |
+| `src-tauri/src/video_window.rs` | Embeds the video into the app window |
 
 GitHub Actions builds the packages on every push to `main`. They are listed under "Artifacts" of each run.
 

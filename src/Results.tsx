@@ -1,0 +1,29 @@
+import { formatTime, type Video } from "./api";
+
+type Props = { videos: Video[]; onOpen: (video: Video) => void };
+
+export default function Results({ videos, onOpen }: Props) {
+  if (videos.length === 0) return <p className="muted">No videos found.</p>;
+  return (
+    <ul className="results">
+      {videos.map((video) => (
+        <li key={video.id}>
+          <button type="button" onClick={() => onOpen(video)}>
+            <span className="thumbnail">
+              <img src={`https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`} alt="" loading="lazy" />
+              {video.live ? (
+                <span className="badge">Live</span>
+              ) : (
+                video.duration !== null && <span className="badge">{formatTime(video.duration)}</span>
+              )}
+            </span>
+            <span className="text">
+              <span className="title">{video.title}</span>
+              {video.channel && <span className="muted">{video.channel}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -34,15 +34,18 @@ pub fn video_id(input: &str) -> Result<String, &'static str> {
         _ => return Err(UNKNOWN),
     };
 
-    let valid = id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if valid {
+    if is_video_id(&id) {
         Ok(id)
     } else {
         Err(UNKNOWN)
     }
+}
+
+pub fn is_video_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 #[cfg(test)]
