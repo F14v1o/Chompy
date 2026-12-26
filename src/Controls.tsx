@@ -27,6 +27,8 @@ type Props = {
   /** Missing if there is nothing to choose. */
   quality: number | null;
   fullscreen: boolean;
+  /** Whether somebody else controls the video. */
+  locked: boolean;
   onQuality: (height: number) => void;
   onFullscreen: () => void;
   /** Only while playing a playlist. */
@@ -46,7 +48,7 @@ const fill = (...parts: number[]) =>
   ) as CSSProperties;
 
 export default function Controls(props: Props) {
-  const { playback, ready, quality, fullscreen } = props;
+  const { playback, ready, quality, fullscreen, locked } = props;
   // While dragging, the slider follows the pointer instead of the video.
   const [dragged, setDragged] = useState<number | null>(null);
   const seekTimer = useRef<number>(undefined);
@@ -87,7 +89,7 @@ export default function Controls(props: Props) {
         max={duration || 1}
         step="any"
         value={Math.min(position, duration || 1)}
-        disabled={!ready || !duration}
+        disabled={!ready || !duration || locked}
         style={fill(share(position), share(playback["demuxer-cache-time"]))}
         onChange={(event) => seek(event.target.valueAsNumber)}
         onPointerUp={release}
@@ -109,7 +111,7 @@ export default function Controls(props: Props) {
           type="button"
           title={playLabel}
           aria-label={playLabel}
-          disabled={!ready}
+          disabled={!ready || locked}
           onClick={togglePlay}
         >
           <Icon name={ended ? "replay" : paused ? "play" : "pause"} />
@@ -177,8 +179,8 @@ export default function Controls(props: Props) {
         <select
           aria-label="Speed"
           title="Speed"
-          value={playback.speed ?? 1}
-          disabled={!ready}
+          value={locked ? Math.round((playback.speed ?? 1) * 4) / 4 : (playback.speed ?? 1)}
+          disabled={!ready || locked}
           onChange={(event) => {
             control({ type: "speed", value: Number(event.target.value) });
             release(event);

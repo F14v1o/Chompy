@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { Profile } from "./api";
 
 export type Theme = "system" | "light" | "dark";
 
@@ -7,8 +8,6 @@ export const ACCENTS = ["blue", "red", "green", "yellow", "orange", "pink", "gra
 export type Accent = (typeof ACCENTS)[number];
 
 export const MAX_NAME = 24;
-/** Shown to others while watching together. The picture is a `data:` URL. */
-export type Profile = { name: string; picture: string | null };
 
 /** State that survives a restart. Falls back to the default if nothing usable is stored. */
 export function useStored<T extends string | number>(key: string, fallback: T) {
@@ -23,6 +22,7 @@ export function useStored<T extends string | number>(key: string, fallback: T) {
   return [value, setValue] as const;
 }
 
+/** Shown to others while watching together. The picture is a `data:` URL. */
 export function useProfile() {
   const [profile, setProfile] = useState<Profile>(() => {
     try {

@@ -1,6 +1,7 @@
 import { useState } from "react";
+import type { Profile } from "./api";
 import Icon from "./Icons";
-import { MAX_NAME, type Profile } from "./settings";
+import { MAX_NAME } from "./settings";
 
 const SIZE = 128;
 

@@ -629,6 +629,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "time",
+ "tokio",
  "trash",
  "ureq",
  "url",

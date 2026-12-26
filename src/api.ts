@@ -83,6 +83,42 @@ export const addFiles = () => invoke<boolean>("add_files");
 export const removeFile = (file: string) => invoke("remove_file", { file });
 export const openFolder = () => invoke("open_folder");
 
+export type Profile = { name: string; picture: string | null };
+export type Member = Profile & { id: number };
+
+/** Mirrors `Media` in src-tauri/src/together.rs. Without an ID it is somebody's own video. */
+export type Media = {
+  key: string;
+  owner: number;
+  id: string;
+  title: string;
+  channel: string | null;
+  channelId: string | null;
+  live: boolean;
+};
+
+/** Mirrors `View` in src-tauri/src/company.rs */
+export type Session = {
+  state: "off" | "connecting" | "open" | "reconnecting";
+  code: string;
+  you: number;
+  hosting: boolean;
+  room: { members: Member[]; leader: number; requests: number[]; media: Media | null };
+  message: string | null;
+};
+
+export const loadSession = () => invoke<Session>("together");
+/** Joins a session if there is a code, or starts one. */
+export const startTogether = (profile: Profile, code?: string) =>
+  invoke("start_together", { profile, code });
+export const leaveTogether = () => invoke("leave_together");
+export const askToLead = (wanted: boolean) => invoke("ask_to_lead", { wanted });
+export const answerRequest = (member: number, accept: boolean) =>
+  invoke("answer_request", { member, accept });
+/** Shows a video to everyone in the session. Has no effect unless this computer leads. */
+export const shareVideo = (media: Omit<Media, "key" | "owner"> | null, file?: string) =>
+  invoke("share_video", { media, file });
+
 let runningRefresh: Promise<string[]> | null = null;
 /**
  * Resolves to the names of channels that could not be checked.
@@ -122,9 +158,11 @@ export const openExportPage = () => invoke("open_export_page");
 /** Resolves to null if the user picked no file. */
 export const importLibrary = () => invoke<ImportSummary | null>("import_library");
 
-/** Resolves to whether the video is stored on this computer. */
-export const play = ({ id, file }: { id: string; file?: string }, options: PlayOptions) =>
-  invoke<boolean>("play", { id, file, options });
+/** Resolves to whether the video only exists in one quality. */
+export const play = (
+  { id, file, shared }: { id: string; file?: string; shared?: string },
+  options: PlayOptions,
+) => invoke<boolean>("play", { id, file, shared, options });
 export const stop = () => invoke("stop");
 export const control = (control: Control) =>
   void invoke("control", { control }).catch(console.warn);

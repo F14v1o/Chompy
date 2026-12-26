@@ -21,6 +21,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 time = { version = "0.3", features = ["parsing"] }
+tokio = { version = "1.55.0", default-features = false, features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 trash = "5.4.2"
 ureq = "3"
 url = "2"

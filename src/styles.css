@@ -329,6 +329,26 @@ progress { width: 100%; height: 6px; overflow: hidden; appearance: none; backgro
 progress::-webkit-progress-bar { background: var(--fill-hover); }
 progress::-webkit-progress-value { background: var(--accent); }
 
+.mark { position: relative; display: grid; }
+.mark[data-mark]::after { content: ""; position: absolute; top: -2px; right: -3px; width: 9px; height: 9px; background: #5fb760; border-radius: 50%; }
+.mark[data-mark="asking"]::after { background: #e5b84b; }
+
+.code { padding: 6px 0; font-size: 34px; font-weight: 700; letter-spacing: 0.08em; user-select: text; }
+.code-input { max-width: 260px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.code-input::placeholder { font-weight: 400; letter-spacing: 0.12em; }
+.people { display: grid; gap: 14px; align-self: stretch; }
+.people li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.people .label { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.people .label small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.people .avatar { width: 40px; height: 40px; }
+.session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 6px 24px 8px; }
+.session-bar .faces { display: flex; }
+.session-bar .inline { align-items: center; }
+.session-bar .avatar { width: 30px; height: 30px; }
+.session-bar .avatar + .avatar { margin-left: -8px; }
+.session-bar > span:not(.faces) { flex: 1; min-width: 160px; }
+.toast { position: fixed; bottom: 24px; left: 50%; z-index: 10; translate: -50%; max-width: min(520px, calc(100vw - 48px)); padding: 14px 20px; border-radius: 18px; }
+
 .setup { margin-bottom: 28px; align-items: stretch; }
 .setup li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .setup button { align-self: flex-start; }

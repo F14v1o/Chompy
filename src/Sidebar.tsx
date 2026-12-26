@@ -1,14 +1,15 @@
-import type { Channel } from "./api";
+import type { Channel, Profile } from "./api";
 import type { Page } from "./App";
 import { Avatar } from "./Channels";
 import { ProfilePicture } from "./Profile";
-import type { Profile } from "./settings";
 import Icon, { type IconName } from "./Icons";
 
 type Props = {
   page: Page;
   channels: Channel[];
   profile: Profile;
+  /** Marks "Watch together", for example while a session is running. */
+  session: "active" | "asking" | null;
   /** Otherwise only icons are shown. */
   expanded: boolean;
   onNavigate: (page: Page) => void;
@@ -19,9 +20,10 @@ const MAIN: { page: Page; label: string; icon: IconName; includes?: Page["name"]
   { page: { name: "playlists" }, label: "Playlists", icon: "playlist", includes: "playlist" },
   { page: { name: "channels" }, label: "Channels", icon: "channels" },
   { page: { name: "downloads" }, label: "Downloads", icon: "download" },
+  { page: { name: "together" }, label: "Watch together", icon: "together" },
 ];
 
-export default function Sidebar({ page, channels, profile, expanded, onNavigate }: Props) {
+export default function Sidebar({ page, channels, profile, session, expanded, onNavigate }: Props) {
   const entry = (target: Page, label: string, icon: React.ReactNode, current: boolean) => (
     <button
       type="button"
@@ -43,7 +45,9 @@ export default function Sidebar({ page, channels, profile, expanded, onNavigate 
           {entry(
             target,
             label,
-            <Icon name={icon} />,
+            <span className="mark" data-mark={target.name === "together" ? session : null}>
+              <Icon name={icon} />
+            </span>,
             page.name === target.name || page.name === includes,
           )}
         </div>

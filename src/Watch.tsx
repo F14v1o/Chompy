@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -24,6 +24,8 @@ export type WatchTarget = {
   id: string;
   /** Set for videos from the folder. */
   file?: string;
+  /** Set for videos of a session of watching together. */
+  shared?: string;
   title?: string;
   channel?: string | null;
   channelId?: string | null;
@@ -46,6 +48,10 @@ type Props = {
   isSubscribed: (channelId: string) => boolean;
   onChannelsChanged: () => void;
   onOpenChannel: (channel: Channel) => void;
+  /** Shown below the video while watching together. */
+  together: ReactNode;
+  /** Whether somebody else controls the video. */
+  locked: boolean;
   /** Missing outside of playlists and at their ends. */
   onPrevious?: () => void;
   onNext?: () => void;
@@ -61,7 +67,7 @@ type Props = {
 const HIDE_CONTROLS_AFTER = 2500;
 
 export default function Watch(props: Props) {
-  const { target, mini, covered, onBack, onMini, onExpand } = props;
+  const { target, mini, covered, locked, onBack, onMini, onExpand } = props;
   const [status, setStatus] = useState<PlayerStatus>({ state: "loading" });
   const [playback, setPlayback] = useState<Playback>({});
   const [details, setDetails] = useState<Details | null>(null);
@@ -281,7 +287,7 @@ export default function Watch(props: Props) {
             type="button"
             className="round"
             aria-label={paused ? "Play" : "Pause"}
-            disabled={!ready}
+            disabled={!ready || locked}
             onClick={() => {
               if (playback["eof-reached"]) control({ type: "seekTo", seconds: 0 });
               if (!playback["eof-reached"] || playback.pause) control({ type: "togglePause" });
@@ -319,6 +325,7 @@ export default function Watch(props: Props) {
           ready={ready}
           quality={stored ? null : quality}
           fullscreen={fullscreen}
+          locked={locked}
           onPrevious={props.onPrevious}
           onNext={props.onNext}
           onQuality={(height) => {
@@ -328,6 +335,7 @@ export default function Watch(props: Props) {
           onFullscreen={() => void toggleFullscreen()}
         />
       )}
+      {!fullscreen && !mini && props.together}
       {!fullscreen && !mini && (
         <div className="about">
           <div className="heading">

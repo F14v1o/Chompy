@@ -1,6 +1,7 @@
 // Prevents an extra console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod company;
 mod details;
 mod downloads;
 mod feed;
@@ -12,6 +13,7 @@ mod link;
 mod player;
 mod playlists;
 mod recommend;
+mod together;
 mod tools;
 mod video_window;
 mod videos;
@@ -22,12 +24,14 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use company::{Company, View};
 use downloads::{Download, Downloads};
 use files::{Folder, LocalVideo};
 use import::Summary;
 use library::{Channel, Library};
 use player::{Control, PlayOptions, Player, Source};
 use playlists::Playlist;
+use together::{Action, Media, Profile};
 use tools::ToolReport;
 use video_window::Bounds;
 use videos::Video;
@@ -48,26 +52,37 @@ fn search_videos(query: &str) -> Result<Vec<Video>, String> {
     videos::search(query)
 }
 
-/// Plays a file from the video folder or a video by its ID. Returns whether it
-/// is stored on this computer.
+/// Plays a file from the video folder, an own video of somebody else in the
+/// session, or a video by its ID. Returns whether it exists in one quality only.
 #[tauri::command(async)]
 fn play(
     app: AppHandle,
     folder: State<Folder>,
+    company: State<Company>,
     id: &str,
-    file: Option<&str>,
+    file: Option<String>,
+    shared: Option<String>,
     options: PlayOptions,
 ) -> Result<bool, String> {
-    let source = match file {
-        Some(file) => Source::File(folder.path(file).ok_or("This file no longer exists.")?),
-        None if !link::is_video_id(id) => return Err("This is not a valid video.".into()),
-        None => match folder.downloaded(id) {
-            Some(path) => Source::File(path),
+    let source = match (file, shared) {
+        (Some(file), _) => {
+            let path = folder.path(&file).ok_or("This file no longer exists.")?;
+            // Downloads count as the video they are a copy of.
+            let name = if id.is_empty() { file } else { id.into() };
+            Source::File(path, name)
+        }
+        (None, Some(key)) if id.is_empty() => {
+            let source = company.source(&key, &folder);
+            source.ok_or("This video is no longer shared.")?
+        }
+        _ if !link::is_video_id(id) => return Err("This is not a valid video.".into()),
+        _ => match folder.downloaded(id) {
+            Some(path) => Source::File(path, id.into()),
             None => Source::Online(id.into()),
         },
     };
     player::play(&app, &source, &options)?;
-    Ok(matches!(source, Source::File(_)))
+    Ok(!matches!(source, Source::Online(_)))
 }
 
 #[tauri::command(async)]
@@ -319,6 +334,56 @@ fn add_files(window: WebviewWindow, folder: State<Folder>) -> Result<bool, Strin
     Ok(true)
 }
 
+#[tauri::command]
+fn together(company: State<Company>) -> View {
+    company.view()
+}
+
+/// Starts a session, or joins one with a code. Everything after that is
+/// reported through events.
+#[tauri::command]
+async fn start_together(
+    app: AppHandle,
+    profile: Profile,
+    code: Option<String>,
+) -> Result<(), String> {
+    let code = code
+        .map(|code| together::read_code(&code).ok_or("A code has nine letters and digits."))
+        .transpose()?;
+    company::start(app, profile, code).await;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn leave_together(app: AppHandle, company: State<Company>) {
+    company.leave(&app);
+}
+
+/// Asks to lead, or takes the question back.
+#[tauri::command]
+fn ask_to_lead(company: State<Company>, wanted: bool) {
+    company.act(Action::Ask { wanted });
+}
+
+#[tauri::command]
+fn answer_request(company: State<Company>, member: u8, accept: bool) {
+    company.act(Action::Answer { member, accept });
+}
+
+/// Shows a video to everyone in the session. Has no effect unless this computer leads.
+#[tauri::command(async)]
+fn share_video(
+    company: State<Company>,
+    folder: State<Folder>,
+    media: Option<Media>,
+    file: Option<String>,
+) {
+    let own = media.as_ref().is_some_and(|media| media.id.is_empty());
+    let file = file.filter(|_| own);
+    let file = file.and_then(|file| folder.path(&file).map(|path| (file, path)));
+    company.share(media, file);
+}
+
 /// Moves a video to the system's trash.
 #[tauri::command(async)]
 fn remove_file(folder: State<Folder>, file: &str) -> Result<(), String> {
@@ -414,6 +479,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(Player::default())
         .manage(Downloads::default())
+        .manage(Company::default())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
@@ -451,6 +517,12 @@ fn main() {
             add_to_playlist,
             remove_from_playlist,
             complete_playlist,
+            together,
+            start_together,
+            leave_together,
+            ask_to_lead,
+            answer_request,
+            share_video,
             downloads,
             download,
             cancel_download,
@@ -469,6 +541,12 @@ fn main() {
             if let RunEvent::Exit = event {
                 app.state::<Player>().stop();
                 app.state::<Downloads>().cancel_all();
+                let company = app.state::<Company>();
+                if company.is_active() {
+                    company.leave(app);
+                    // Otherwise the others only notice after a while.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
             }
         });
 }

@@ -35,18 +35,19 @@ const OBSERVED: [&str; 12] = [
     "track-list",
 ];
 
-/// Clicks and keys that land on the video instead of the interface.
+/// Clicks and keys that land on the video instead of the interface. Messages
+/// that start with "transport" have no effect while somebody else leads.
 const BINDINGS: [(&str, &str); 14] = [
-    ("MBTN_LEFT", "cycle pause"),
+    ("MBTN_LEFT", "script-message transport cycle pause"),
     ("MBTN_LEFT_DBL", "script-message fullscreen"),
     ("WHEEL_UP", "add volume 5"),
     ("WHEEL_DOWN", "add volume -5"),
-    ("SPACE", "cycle pause"),
-    ("k", "cycle pause"),
-    ("LEFT", "seek -5"),
-    ("RIGHT", "seek 5"),
-    ("j", "seek -10"),
-    ("l", "seek 10"),
+    ("SPACE", "script-message transport cycle pause"),
+    ("k", "script-message transport cycle pause"),
+    ("LEFT", "script-message transport seek -5"),
+    ("RIGHT", "script-message transport seek 5"),
+    ("j", "script-message transport seek -10"),
+    ("l", "script-message transport seek 10"),
     ("UP", "add volume 5"),
     ("DOWN", "add volume -5"),
     ("m", "cycle mute"),
@@ -65,14 +66,24 @@ pub enum PlayerStatus {
 pub enum Source {
     /// A video ID.
     Online(String),
-    File(PathBuf),
+    /// A path, and the ID of the video or its path in the video folder.
+    File(PathBuf, String),
+    /// An address on this computer for a video from somebody else, and its key.
+    Shared(String, String),
 }
 
 impl Source {
     fn address(&self) -> String {
         match self {
             Self::Online(id) => format!("ytdl://https://www.youtube.com/watch?v={id}"),
-            Self::File(path) => path.display().to_string(),
+            Self::File(path, _) => path.display().to_string(),
+            Self::Shared(address, _) => address.clone(),
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Self::Online(name) | Self::File(_, name) | Self::Shared(_, name) => name,
         }
     }
 }
@@ -112,6 +123,13 @@ pub enum Control {
 }
 
 impl Control {
+    fn is_transport(&self) -> bool {
+        matches!(
+            self,
+            Self::TogglePause | Self::SeekTo { .. } | Self::SeekBy { .. } | Self::Speed { .. }
+        )
+    }
+
     fn command(&self) -> Value {
         match self {
             Self::TogglePause => json!(["cycle", "pause"]),
@@ -131,6 +149,18 @@ pub struct Player {
     session: Mutex<Session>,
     window: Mutex<Option<VideoWindow>>,
     bounds: Mutex<Bounds>,
+    /// The name of a video that only the leader of a session may control.
+    locked: Mutex<Option<String>>,
+}
+
+/// Where the player is, for watching together.
+#[derive(Debug)]
+pub struct State {
+    pub seconds: f64,
+    pub paused: bool,
+    pub speed: f64,
+    /// Whether it has to load something before it can go on.
+    pub waiting: bool,
 }
 
 #[derive(Default)]
@@ -143,6 +173,8 @@ struct Session {
 struct Running {
     child: Child,
     address: PathBuf,
+    /// What is playing, see `Source::name`.
+    name: String,
 }
 
 impl Running {
@@ -166,10 +198,69 @@ impl Player {
         }
     }
 
+    /// Leaves control of a video to somebody else, or takes it back.
+    pub fn lock(&self, name: Option<String>) {
+        let before = std::mem::replace(&mut *self.locked.lock().unwrap(), name.clone());
+        let Some(state) = before
+            .filter(|_| name.is_none())
+            .and_then(|name| self.state(&name))
+        else {
+            return;
+        };
+        // It may just have been catching up a little faster than normal.
+        let speed = (state.speed * 4.0).round() / 4.0;
+        self.send(&json!(["set_property", "speed", speed]));
+    }
+
+    fn is_locked(&self) -> bool {
+        let session = self.session.lock().unwrap();
+        let playing = session.running.as_ref().map(|running| &running.name);
+        playing.is_some() && playing == self.locked.lock().unwrap().as_ref()
+    }
+
+    fn address(&self) -> Option<PathBuf> {
+        let session = self.session.lock().unwrap();
+        session.running.as_ref().map(|r| r.address.clone())
+    }
+
+    /// The state of the player, if it has loaded the video with this name.
+    pub fn state(&self, name: &str) -> Option<State> {
+        let address = {
+            let session = self.session.lock().unwrap();
+            let running = session.running.as_ref().filter(|r| r.name == name)?;
+            running.address.clone()
+        };
+        let get = |property: &str| ipc::request(&address, &json!(["get_property", property])).ok();
+        let is = |property: &str| get(property).is_some_and(|value| value == true);
+        let waiting = is("paused-for-cache") || is("seeking");
+        Some(State {
+            paused: get("pause")?.as_bool()?,
+            speed: get("speed")?.as_f64()?,
+            waiting,
+            seconds: get("time-pos")?.as_f64()?,
+        })
+    }
+
+    /// Sends a command whose result does not matter.
+    pub fn send(&self, command: &Value) {
+        if let Some(address) = self.address() {
+            let _ = ipc::request(&address, command);
+        }
+    }
+
+    pub fn show_text(&self, text: String) {
+        if let Some(address) = self.address() {
+            // This must not hold anyone up while the player is busy.
+            thread::spawn(move || ipc::request(&address, &json!(["show-text", text, 5000])));
+        }
+    }
+
     pub fn control(&self, control: &Control) -> Result<(), String> {
-        let address = match &self.session.lock().unwrap().running {
-            Some(running) => running.address.clone(),
-            None => return Ok(()),
+        if control.is_transport() && self.is_locked() {
+            return Ok(());
+        }
+        let Some(address) = self.address() else {
+            return Ok(());
         };
         ipc::request(&address, &control.command()).map(drop)
     }
@@ -282,6 +373,7 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
     session.running = Some(Running {
         child,
         address: address.clone(),
+        name: source.name().to_owned(),
     });
     drop(session);
 
@@ -315,6 +407,14 @@ fn watch_events(app: &AppHandle, id: u64, address: &Path) {
             Some("file-loaded") => {
                 let _ = app.emit("player-status", PlayerStatus::Ready);
                 let _ = app.emit("player-details", details(address));
+            }
+            Some("client-message") if message["args"][0] == "transport" => {
+                let command = message["args"]
+                    .as_array()
+                    .map_or(&[][..], |args| &args[1..]);
+                if !player.is_locked() {
+                    let _ = connection.send(&json!(command));
+                }
             }
             Some("client-message") => {
                 let _ = app.emit("player-message", &message["args"][0]);

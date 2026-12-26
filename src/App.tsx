@@ -7,8 +7,10 @@ import {
   loadAvatars,
   rememberSearch,
   searchVideos,
+  shareVideo,
   videoId,
   type Channel,
+  type Media,
   type Playlist,
   type ToolReport,
   type Video,
@@ -26,6 +28,7 @@ import { useMediaQuery, useProfile, useStored, type Accent, type Theme } from ".
 import SettingsPage from "./SettingsPage";
 import Setup from "./Setup";
 import Sidebar from "./Sidebar";
+import { SessionBar, SessionPage, useSession } from "./Together";
 import Videos from "./Videos";
 import Watch, { type WatchTarget } from "./Watch";
 import WindowControls from "./WindowControls";
@@ -38,6 +41,7 @@ export type Page =
         | "playlists"
         | "channels"
         | "downloads"
+        | "together"
         | "profile"
         | "settings"
         | "legal";
@@ -49,6 +53,11 @@ type SearchState =
   { state: "searching" } | { state: "done"; videos: Video[] } | { state: "error"; message: string };
 
 const looksLikeLink = (text: string) => /^(https?:\/\/\S+|[\w.-]+\.[a-z]{2,}\/\S+)$/i.test(text);
+
+/** Whether a video is the one of the session, wherever it was opened. */
+const isShared = (target: WatchTarget, media: Media) =>
+  target.shared === media.key ||
+  (media.id ? target.id === media.id : !target.shared && target.title === media.title);
 
 export default function App() {
   const [page, setPage] = useState<Page>({ name: "home" });
@@ -76,6 +85,17 @@ export default function App() {
   const [sidebar, setSidebar] = useStored<"open" | "closed">("sidebar", "open");
   const [drawer, setDrawer] = useState(false);
   const expanded = narrow ? drawer : sidebar === "open";
+
+  const session = useSession();
+  const { room } = session;
+  const inSession = session.state === "open";
+  const leads = inSession && session.you === room.leader;
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const latestSearch = useRef(0);
   const scrollPosition = useRef(0);
@@ -129,6 +149,27 @@ export default function App() {
     if (!pageHidden) window.scrollTo(0, scrollPosition.current);
   }, [pageHidden]);
 
+  // Follows what the leader shows. Leading starts with what is already playing.
+  const shared = room.media;
+  const wasLeading = useRef(false);
+  const lastShared = useRef<string | null>(null);
+  useEffect(() => {
+    const tookOver = leads && !wasLeading.current;
+    wasLeading.current = leads;
+    const before = lastShared.current;
+    lastShared.current = shared?.key ?? null;
+    if (!inSession) return;
+    if (shared && (tookOver || (!leads && shared.key !== before))) {
+      showShared(shared);
+    } else if (!shared && before && !leads) {
+      setWatching(null);
+    } else if (!shared && tookOver && watching) {
+      share(watching.target);
+    }
+    // Only changes of the session matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inSession, leads, shared?.key]);
+
   function navigate(target: Page) {
     latestSearch.current++;
     scrollPosition.current = 0;
@@ -139,7 +180,37 @@ export default function App() {
     setPage(target);
   }
 
+  function share(target: WatchTarget | null) {
+    const media = target && {
+      id: target.id,
+      title: target.title ?? "",
+      channel: target.channel ?? null,
+      channelId: target.channelId ?? null,
+      live: target.live ?? false,
+    };
+    shareVideo(media, target?.file).catch(console.warn);
+  }
+
   function watch(target: WatchTarget, queue: Video[] = []) {
+    if (inSession && !leads) {
+      setNotice("Only the leader chooses videos. You can ask to lead under Watch together.");
+      return;
+    }
+    if (leads) share(target);
+    show(target, queue);
+  }
+
+  /** Opens the video that everyone in the session is watching. */
+  const showShared = useCallback((media: Media) => {
+    setWatching((watching) =>
+      watching && isShared(watching.target, media)
+        ? watching
+        : { target: { ...media, shared: media.key }, queue: [] },
+    );
+    setMini(false);
+  }, []);
+
+  function show(target: WatchTarget, queue: Video[]) {
     if (!pageHidden) scrollPosition.current = window.scrollY;
     setMini(false);
     setWatching({ target, queue });
@@ -149,7 +220,9 @@ export default function App() {
     // The video may have been put into a playlist.
     setLibraryVersion((version) => version + 1);
     setMini(keepPlaying);
-    if (!keepPlaying) setWatching(null);
+    if (keepPlaying) return;
+    setWatching(null);
+    if (leads) share(null);
   }
 
   async function submit(event: FormEvent) {
@@ -273,6 +346,15 @@ export default function App() {
         );
       case "downloads":
         return <DownloadPage onOpen={watch} onSave={setSaving} />;
+      case "together":
+        return (
+          <SessionPage
+            session={session}
+            profile={profile}
+            onProfile={() => navigate({ name: "profile" })}
+            onWatch={showShared}
+          />
+        );
       case "profile":
         return <ProfilePage profile={profile} onChange={setProfile} />;
       case "settings":
@@ -303,7 +385,7 @@ export default function App() {
     <>
       {watching && (
         <Watch
-          key={watching.target.file ?? watching.target.id}
+          key={watching.target.shared ?? watching.target.file ?? watching.target.id}
           target={watching.target}
           remember={recommendations === "on"}
           isSubscribed={isSubscribed}
@@ -311,7 +393,11 @@ export default function App() {
           mini={mini}
           covered={saving !== null}
           onMini={() => leaveVideo(true)}
-          onExpand={() => watch(watching.target, watching.queue)}
+          locked={
+            inSession && !leads && room.media !== null && isShared(watching.target, room.media)
+          }
+          together={inSession && <SessionBar session={session} />}
+          onExpand={() => show(watching.target, watching.queue)}
           onOpenChannel={(channel) => {
             leaveVideo(true);
             navigate({ name: "channel", channel });
@@ -385,6 +471,7 @@ export default function App() {
           page={page}
           channels={channels}
           profile={profile}
+          session={!inSession ? null : leads && room.requests.length > 0 ? "asking" : "active"}
           expanded={expanded}
           onNavigate={navigate}
         />
@@ -394,6 +481,11 @@ export default function App() {
           <div key={visit}>{content()}</div>
         </main>
       </div>
+      {notice && (
+        <p className="toast glass" role="status">
+          {notice}
+        </p>
+      )}
       {saving && (
         <SaveDialog
           video={saving}
