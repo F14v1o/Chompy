@@ -22,10 +22,7 @@ function screenshot(name) {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-    $image.Save('${file}')
-    $small = New-Object System.Drawing.Bitmap $image, 1024, 768
-    $small.Save('${file}.jpg', [System.Drawing.Imaging.ImageFormat]::Jpeg)`);
-  console.log(`IMAGE ${name} ${readFileSync(`${file}.jpg`, "base64")}`);
+    $image.Save('${file}')`);
 }
 
 async function until(what, seconds, look) {
