@@ -4,9 +4,9 @@
 
 Lightweight, distraction-free video player for Windows and Linux. No account, no ads, no Shorts.
 
-Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no recommendations, no comments, no autoplay. Light and dark mode are included.
+Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no recommendations, no comments, no autoplay. Subscribe to channels without an account, and their new videos appear on the start page, newest first and without Shorts. Light and dark mode are included.
 
-Status: early development. Subscriptions, playlists and history are not available yet.
+Status: early development. Playlists, history and importing subscriptions are not available yet.
 
 ## Keyboard shortcuts
 
@@ -51,17 +51,29 @@ Tests: run `cargo test` in `src-tauri`. Add `-- --include-ignored` for the test 
 | File | Purpose |
 | --- | --- |
 | `src/App.tsx` | Start page and search |
+| `src/Subscriptions.tsx` | Feed and list of channels |
 | `src/Watch.tsx` | Video view |
 | `src/Controls.tsx` | Player controls |
 | `src/Legal.tsx` | Legal page |
 | `src-tauri/src/link.rs` | Validates links and extracts the video ID |
-| `src-tauri/src/search.rs` | Searches with yt-dlp and filters out Shorts |
+| `src-tauri/src/videos.rs` | Searches with yt-dlp and filters out Shorts |
+| `src-tauri/src/feed.rs` | Looks for new videos of subscribed channels |
+| `src-tauri/src/library.rs` | Stores subscriptions in a local database |
 | `src-tauri/src/tools.rs` | Finds mpv, yt-dlp and the JavaScript runtime |
 | `src-tauri/src/player.rs` | Runs mpv and reports its state |
 | `src-tauri/src/ipc.rs` | Sends commands to mpv |
 | `src-tauri/src/video_window.rs` | Embeds the video into the app window |
 
 GitHub Actions builds the packages on every push to `main`. They are listed under "Artifacts" of each run.
+
+## Your data
+
+Subscriptions stay on your computer, in a single file:
+
+| System | File |
+| --- | --- |
+| Linux | `~/.local/share/io.github.f14v1o.hairohr/library.db` |
+| Windows | `%APPDATA%\io.github.f14v1o.hairohr\library.db` |
 
 ## Legal
 

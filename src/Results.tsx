@@ -1,9 +1,8 @@
-import { formatTime, type Video } from "./api";
+import { formatAge, formatTime, type Video } from "./api";
 
 type Props = { videos: Video[]; onOpen: (video: Video) => void };
 
 export default function Results({ videos, onOpen }: Props) {
-  if (videos.length === 0) return <p className="muted">No videos found.</p>;
   return (
     <ul className="results">
       {videos.map((video) => (
@@ -19,7 +18,10 @@ export default function Results({ videos, onOpen }: Props) {
             </span>
             <span className="text">
               <span className="title">{video.title}</span>
-              {video.channel && <span className="muted">{video.channel}</span>}
+              <span className="muted">{video.channel}</span>
+              {video.published !== null && !video.live && (
+                <span className="age">{formatAge(video.published)}</span>
+              )}
             </span>
           </button>
         </li>

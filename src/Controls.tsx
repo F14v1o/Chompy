@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type Ref } from "react";
+import { useRef, useState, type CSSProperties, type Ref, type SyntheticEvent } from "react";
 import { control, formatTime } from "./api";
 import Icon from "./Icons";
 
@@ -33,8 +33,8 @@ type Props = {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const QUALITIES = [2160, 1440, 1080, 720, 480, 360];
 
-/** Drops the focus after a drag, so no focus ring stays behind. */
-const release = (event: PointerEvent<HTMLInputElement>) => event.currentTarget.blur();
+/** Drops the focus after use. Otherwise the focus ring stays, and menus swallow shortcuts. */
+const release = (event: SyntheticEvent<HTMLElement>) => event.currentTarget.blur();
 
 const fill = (...parts: number[]) =>
   Object.fromEntries(
@@ -129,9 +129,10 @@ export default function Controls(props: Props) {
             aria-label="Subtitles"
             title="Subtitles"
             value={playback.sid || ""}
-            onChange={(event) =>
-              control({ type: "subtitles", track: Number(event.target.value) || null })
-            }
+            onChange={(event) => {
+              control({ type: "subtitles", track: Number(event.target.value) || null });
+              release(event);
+            }}
           >
             <option value="">Subtitles off</option>
             {subtitles.map((track) => (
@@ -146,7 +147,10 @@ export default function Controls(props: Props) {
           title="Speed"
           value={playback.speed ?? 1}
           disabled={!ready}
-          onChange={(event) => control({ type: "speed", value: Number(event.target.value) })}
+          onChange={(event) => {
+            control({ type: "speed", value: Number(event.target.value) });
+            release(event);
+          }}
         >
           {SPEEDS.map((speed) => (
             <option key={speed} value={speed}>
@@ -159,7 +163,10 @@ export default function Controls(props: Props) {
           title={playback.height ? `Playing in ${playback.height}p` : "Quality"}
           value={quality}
           disabled={!ready}
-          onChange={(event) => props.onQuality(Number(event.target.value))}
+          onChange={(event) => {
+            props.onQuality(Number(event.target.value));
+            release(event);
+          }}
         >
           {QUALITIES.map((height) => (
             <option key={height} value={height}>

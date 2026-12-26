@@ -9,9 +9,13 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+roxmltree = "0.20"
+rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
+time = { version = "0.3", features = ["parsing"] }
+ureq = "3"
 url = "2"
 which = "8"
 

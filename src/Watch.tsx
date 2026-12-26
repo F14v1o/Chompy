@@ -1,18 +1,46 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { control, play, setVideoBounds, stop, type PlayerStatus } from "./api";
+import {
+  control,
+  formatDate,
+  play,
+  setVideoBounds,
+  stop,
+  subscribe,
+  unsubscribe,
+  type Channel,
+  type PlayerStatus,
+} from "./api";
 import Controls, { type Playback } from "./Controls";
 import Icon from "./Icons";
 import { useStored } from "./settings";
 
-/** Title and channel are unknown at first when a link was pasted. */
-export type WatchTarget = { id: string; title?: string; channel?: string | null };
-type Details = { title: string | null; channel: string | null };
+/** Everything but the ID is unknown at first when a link was pasted. */
+export type WatchTarget = {
+  id: string;
+  title?: string;
+  channel?: string | null;
+  channelId?: string | null;
+};
+/** What is known once the video has loaded. */
+type Details = {
+  title: string | null;
+  channel: string | null;
+  channelId: string | null;
+  published: number | null;
+};
+
+type Props = {
+  target: WatchTarget;
+  channels: Channel[];
+  onChannelsChanged: () => void;
+  onBack: () => void;
+};
 
 const HIDE_CONTROLS_AFTER = 2500;
 
-export default function Watch({ target, onBack }: { target: WatchTarget; onBack: () => void }) {
+export default function Watch({ target, channels, onChannelsChanged, onBack }: Props) {
   const [status, setStatus] = useState<PlayerStatus>({ state: "loading" });
   const [playback, setPlayback] = useState<Playback>({});
   const [details, setDetails] = useState<Details | null>(null);
@@ -140,6 +168,13 @@ export default function Watch({ target, onBack }: { target: WatchTarget; onBack:
 
   const title = target.title ?? details?.title;
   const channel = target.channel ?? details?.channel;
+  const channelId = target.channelId ?? details?.channelId;
+  const subscribed = channels.some((known) => known.id === channelId);
+
+  async function toggleSubscription(channel: Channel) {
+    await (subscribed ? unsubscribe(channel.id) : subscribe(channel));
+    onChannelsChanged();
+  }
 
   return (
     <main className={fullscreen ? "watch fullscreen" : "watch"} onMouseMove={showControls}>
@@ -173,8 +208,22 @@ export default function Watch({ target, onBack }: { target: WatchTarget; onBack:
       />
       {!fullscreen && (
         <div className="about">
-          <h1>{title ?? "\u00a0"}</h1>
-          <p className="muted">{channel ?? "\u00a0"}</p>
+          <div>
+            <h1>{title ?? "\u00a0"}</h1>
+            <p className="muted">
+              {channel ?? "\u00a0"}
+              {details?.published && <span className="age">{formatDate(details.published)}</span>}
+            </p>
+          </div>
+          {channel && channelId && (
+            <button
+              type="button"
+              className={subscribed ? "quiet" : undefined}
+              onClick={() => void toggleSubscription({ id: channelId, name: channel })}
+            >
+              {subscribed ? "Unsubscribe" : "Subscribe"}
+            </button>
+          )}
         </div>
       )}
     </main>

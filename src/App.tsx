@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { checkTools, searchVideos, videoId, type ToolReport, type Video } from "./api";
+import {
+  checkTools,
+  listChannels,
+  searchVideos,
+  videoId,
+  type Channel,
+  type ToolReport,
+  type Video,
+} from "./api";
 import Legal from "./Legal";
 import Results from "./Results";
 import { useStored, type Theme } from "./settings";
 import Setup from "./Setup";
+import Subscriptions from "./Subscriptions";
 import Watch, { type WatchTarget } from "./Watch";
 
 type SearchState =
@@ -20,11 +29,16 @@ export default function App() {
   const [watching, setWatching] = useState<WatchTarget | null>(null);
   const [showLegal, setShowLegal] = useState(false);
   const [report, setReport] = useState<ToolReport | null>(null);
+  const [channels, setChannels] = useState<Channel[] | null>(null);
   const [theme, setTheme] = useStored<Theme>("theme", "system");
   const latestSearch = useRef(0);
 
   const refreshTools = () => void checkTools().then(setReport);
-  useEffect(refreshTools, []);
+  const refreshChannels = () => void listChannels().then(setChannels);
+  useEffect(() => {
+    refreshTools();
+    refreshChannels();
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -49,15 +63,38 @@ export default function App() {
   }
 
   if (watching) {
-    return <Watch key={watching.id} target={watching} onBack={() => setWatching(null)} />;
+    return (
+      <Watch
+        key={watching.id}
+        target={watching}
+        channels={channels ?? []}
+        onChannelsChanged={refreshChannels}
+        onBack={() => setWatching(null)}
+      />
+    );
   }
   if (showLegal) return <Legal onBack={() => setShowLegal(false)} />;
 
+  function goHome() {
+    latestSearch.current++;
+    setQuery("");
+    setSearch({ state: "empty" });
+  }
+
+  // Wait for the channels, so the start page does not flash before the feed.
+  if (!channels) return null;
+  const home = search.state === "empty";
+  const hasFeed = channels.length > 0;
+
   return (
-    <main className={search.state === "empty" ? "start" : undefined}>
+    <main className={home && !hasFeed ? "start" : undefined}>
       <header>
-        <span className="logo" aria-hidden="true" />
-        <h1>HaiRohr</h1>
+        <h1>
+          <button type="button" className="home" onClick={goHome}>
+            <span className="logo" aria-hidden="true" />
+            HaiRohr
+          </button>
+        </h1>
         <form onSubmit={submit} role="search">
           <input
             type="text"
@@ -81,7 +118,19 @@ export default function App() {
         {search.state === "searching" && <p className="muted">Searching…</p>}
         {search.state === "error" && <p className="error">{search.message}</p>}
       </div>
-      {search.state === "done" && <Results videos={search.videos} onOpen={setWatching} />}
+      {search.state === "done" &&
+        (search.videos.length > 0 ? (
+          <Results videos={search.videos} onOpen={setWatching} />
+        ) : (
+          <p className="muted">No videos found.</p>
+        ))}
+      {home && hasFeed && (
+        <Subscriptions
+          channels={channels}
+          onChannelsChanged={refreshChannels}
+          onOpen={setWatching}
+        />
+      )}
 
       <footer>
         <label>

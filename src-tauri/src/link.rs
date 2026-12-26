@@ -42,10 +42,16 @@ pub fn video_id(input: &str) -> Result<String, &'static str> {
 }
 
 pub fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    id.len() == 11 && has_id_characters(id)
+}
+
+pub fn is_channel_id(id: &str) -> bool {
+    id.len() == 24 && id.starts_with("UC") && has_id_characters(id)
+}
+
+fn has_id_characters(id: &str) -> bool {
+    id.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 #[cfg(test)]
@@ -65,6 +71,13 @@ mod tests {
         ] {
             assert_eq!(video_id(link).as_deref(), Ok("abc_DEF-123"), "{link}");
         }
+    }
+
+    #[test]
+    fn checks_channel_ids() {
+        assert!(super::is_channel_id("UCsXVk37bltHxD1rDPwtNM8Q"));
+        assert!(!super::is_channel_id("UCsXVk37bltHxD1rDPwtN/.."));
+        assert!(!super::is_channel_id("@channel"));
     }
 
     #[test]

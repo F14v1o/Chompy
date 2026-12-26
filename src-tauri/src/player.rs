@@ -329,7 +329,7 @@ fn watch_events(app: &AppHandle, id: u64, address: &Path) {
     }
 }
 
-/// Title and channel of the current video. Older mpv versions only know the title.
+/// Title, channel and date of the current video. Older mpv versions only know the title.
 fn details(address: &Path) -> Value {
     let get = |property: &str| ipc::request(address, &json!(["get_property", property])).ok();
     let info: Value = get("user-data/mpv/ytdl/json-subprocess-result")
@@ -340,7 +340,12 @@ fn details(address: &Path) -> Value {
     } else {
         &info["uploader"]
     };
-    json!({ "title": get("media-title"), "channel": channel })
+    json!({
+        "title": get("media-title"),
+        "channel": channel,
+        "channelId": info["channel_id"],
+        "published": info["timestamp"],
+    })
 }
 
 fn read_lines(

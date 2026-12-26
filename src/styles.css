@@ -91,8 +91,11 @@ header form { display: flex; flex: 1; gap: 8px; margin-left: 12px; }
   mask: url("./logo.png") center / contain no-repeat;
 }
 
+.home { display: flex; align-items: center; gap: 12px; padding: 0; font-weight: inherit; color: inherit; background: none; }
+
 .start header { flex-wrap: wrap; justify-content: center; margin-top: 12vh; }
-.start header h1 { width: 100%; font-size: 32px; text-align: center; }
+.start header h1 { width: 100%; font-size: 32px; }
+.start .home { flex-direction: column; gap: 4px; margin: 0 auto; }
 .start header form { flex: 0 1 560px; margin: 12px 0 0; }
 .start .logo { width: 176px; height: 176px; }
 
@@ -112,6 +115,17 @@ header form { display: flex; flex: 1; gap: 8px; margin-left: 12px; }
 .badge { position: absolute; right: 6px; bottom: 6px; padding: 0 6px; font-size: 13px; color: #fff; background: rgb(0 0 0 / 0.78); border-radius: 4px; }
 .results .text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .results .title { font-weight: 600; overflow-wrap: anywhere; }
+
+.age { font-size: 13px; color: var(--muted); }
+p .age { margin-left: 12px; }
+
+.subscriptions { display: flex; flex-direction: column; gap: 16px; }
+.toolbar { display: flex; align-items: center; gap: 8px; }
+.toolbar h2 { margin-right: auto; }
+.toolbar button, .channels button { align-self: auto; padding: 6px 12px; font-size: 14px; }
+.toolbar .muted { margin-right: 8px; font-size: 14px; }
+.channels { margin: 0; padding: 0; list-style: none; }
+.channels li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 
 .setup { display: flex; flex-direction: column; gap: 12px; }
 .setup ul { margin: 0; padding: 0; list-style: none; }
@@ -179,7 +193,8 @@ input[type="range"]::-webkit-slider-thumb {
 .timeline { display: block; width: 100%; }
 .volume { width: 88px; }
 
-.about { padding: 8px 20px 20px; }
+.about { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 8px 20px 20px; }
+.about button { flex: none; align-self: center; }
 
 .fullscreen .controls { position: fixed; right: 0; bottom: 0; left: 0; }
 .fullscreen .stage { position: fixed; inset: 0; }
