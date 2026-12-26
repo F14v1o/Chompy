@@ -1,0 +1,67 @@
+import type { Channel } from "./api";
+import type { Page } from "./App";
+import { Avatar } from "./Channels";
+import Icon, { type IconName } from "./Icons";
+
+type Props = {
+  page: Page;
+  channels: Channel[];
+  /** Otherwise only icons are shown. */
+  expanded: boolean;
+  onNavigate: (page: Page) => void;
+};
+
+const MAIN: { page: Page; label: string; icon: IconName; includes?: Page["name"] }[] = [
+  { page: { name: "home" }, label: "Home", icon: "home" },
+  { page: { name: "playlists" }, label: "Playlists", icon: "playlist", includes: "playlist" },
+  { page: { name: "channels" }, label: "Channels", icon: "channels" },
+];
+
+export default function Sidebar({ page, channels, expanded, onNavigate }: Props) {
+  const entry = (target: Page, label: string, icon: React.ReactNode, current: boolean) => (
+    <button
+      type="button"
+      className="entry"
+      aria-current={current ? "page" : undefined}
+      aria-label={label}
+      title={expanded ? undefined : label}
+      onClick={() => onNavigate(target)}
+    >
+      {icon}
+      <span className="label">{label}</span>
+    </button>
+  );
+
+  return (
+    <nav className="sidebar glass" id="sidebar" aria-label="Main">
+      {MAIN.map(({ page: target, label, icon, includes }) => (
+        <div key={label}>
+          {entry(
+            target,
+            label,
+            <Icon name={icon} />,
+            page.name === target.name || page.name === includes,
+          )}
+        </div>
+      ))}
+      <ul className="subscribed" aria-label="Your channels">
+        {channels.map((channel) => (
+          <li key={channel.id}>
+            {entry(
+              { name: "channel", channel },
+              channel.name,
+              <Avatar channel={channel} />,
+              page.name === "channel" && page.channel.id === channel.id,
+            )}
+          </li>
+        ))}
+      </ul>
+      {entry(
+        { name: "settings" },
+        "Settings",
+        <Icon name="settings" />,
+        page.name === "settings" || page.name === "legal",
+      )}
+    </nav>
+  );
+}

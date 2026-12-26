@@ -7,13 +7,13 @@ import {
   play,
   setVideoBounds,
   stop,
-  subscribe,
-  unsubscribe,
   type Channel,
   type PlayerStatus,
 } from "./api";
+import { SubscribeButton } from "./Channels";
 import Controls, { type Playback } from "./Controls";
 import Icon from "./Icons";
+import { SavePanel } from "./Save";
 import { useStored } from "./settings";
 
 /** Everything but the ID is unknown at first when a link was pasted. */
@@ -22,6 +22,8 @@ export type WatchTarget = {
   title?: string;
   channel?: string | null;
   channelId?: string | null;
+  duration?: number | null;
+  published?: number | null;
 };
 /** What is known once the video has loaded. */
 type Details = {
@@ -33,19 +35,25 @@ type Details = {
 
 type Props = {
   target: WatchTarget;
-  channels: Channel[];
+  isSubscribed: (channelId: string) => boolean;
   onChannelsChanged: () => void;
+  onOpenChannel: (channel: Channel) => void;
+  /** Missing outside of playlists and at their ends. */
+  onPrevious?: () => void;
+  onNext?: () => void;
   onBack: () => void;
 };
 
 const HIDE_CONTROLS_AFTER = 2500;
 
-export default function Watch({ target, channels, onChannelsChanged, onBack }: Props) {
+export default function Watch(props: Props) {
+  const { target, onBack } = props;
   const [status, setStatus] = useState<PlayerStatus>({ state: "loading" });
   const [playback, setPlayback] = useState<Playback>({});
   const [details, setDetails] = useState<Details | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [volume, setVolume] = useStored<number>("volume", 100);
   const [quality, setQuality] = useStored<number>("quality", 1080);
 
@@ -141,6 +149,7 @@ export default function Watch({ target, channels, onChannelsChanged, onBack }: P
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLSelectElement) return;
+      if (event.target instanceof HTMLInputElement && event.target.type === "text") return;
       const onButton = event.target instanceof HTMLButtonElement;
       const actions: Record<string, () => void> = {
         k: () => control({ type: "togglePause" }),
@@ -166,22 +175,21 @@ export default function Watch({ target, channels, onChannelsChanged, onBack }: P
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen, volume, onBack, showControls, toggleFullscreen]);
 
-  const title = target.title ?? details?.title;
-  const channel = target.channel ?? details?.channel;
+  // Imported videos can lack details until they are loaded.
+  const title = target.title || details?.title;
+  const channelName = target.channel ?? details?.channel;
   const channelId = target.channelId ?? details?.channelId;
-  const subscribed = channels.some((known) => known.id === channelId);
-
-  async function toggleSubscription(channel: Channel) {
-    await (subscribed ? unsubscribe(channel.id) : subscribe(channel));
-    onChannelsChanged();
-  }
+  const channel = channelName && channelId ? { id: channelId, name: channelName } : null;
+  const published = details?.published ?? target.published ?? null;
 
   return (
     <main className={fullscreen ? "watch fullscreen" : "watch"} onMouseMove={showControls}>
       {!fullscreen && (
-        <button type="button" className="back" onClick={onBack}>
-          <Icon name="back" /> Back
-        </button>
+        <div className="watchbar">
+          <button type="button" className="back" onClick={onBack}>
+            <Icon name="back" /> Back
+          </button>
+        </div>
       )}
       <div className="stage" ref={stage}>
         {status.state === "loading" && <p>Loading video…</p>}
@@ -200,6 +208,8 @@ export default function Watch({ target, channels, onChannelsChanged, onBack }: P
         ready={videoVisible}
         quality={quality}
         fullscreen={fullscreen}
+        onPrevious={props.onPrevious}
+        onNext={props.onNext}
         onQuality={(height) => {
           setQuality(height);
           void start(height, playback["time-pos"] ?? 0);
@@ -208,21 +218,49 @@ export default function Watch({ target, channels, onChannelsChanged, onBack }: P
       />
       {!fullscreen && (
         <div className="about">
-          <div>
+          <div className="heading">
             <h1>{title ?? "\u00a0"}</h1>
             <p className="muted">
-              {channel ?? "\u00a0"}
+              {channel ? (
+                <button type="button" className="link" onClick={() => props.onOpenChannel(channel)}>
+                  {channel.name}
+                </button>
+              ) : (
+                (channelName ?? "\u00a0")
+              )}
               {details?.published && <span className="age">{formatDate(details.published)}</span>}
             </p>
           </div>
-          {channel && channelId && (
+          {title && (
             <button
               type="button"
-              className={subscribed ? "quiet" : undefined}
-              onClick={() => void toggleSubscription({ id: channelId, name: channel })}
+              className="quiet"
+              aria-expanded={saving}
+              onClick={() => setSaving(!saving)}
             >
-              {subscribed ? "Unsubscribe" : "Subscribe"}
+              Save
             </button>
+          )}
+          {channel && (
+            <SubscribeButton
+              channel={channel}
+              subscribed={props.isSubscribed(channel.id)}
+              onChanged={props.onChannelsChanged}
+            />
+          )}
+          {/* A menu on top of the page would disappear behind the video, so this opens below. */}
+          {saving && title && (
+            <SavePanel
+              video={{
+                id: target.id,
+                title,
+                channel: channelName ?? null,
+                channelId: channelId ?? null,
+                duration: target.duration ?? playback.duration ?? null,
+                live: false,
+                published,
+              }}
+            />
           )}
         </div>
       )}

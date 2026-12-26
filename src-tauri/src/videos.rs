@@ -1,14 +1,13 @@
 //! Lists of videos, read with yt-dlp.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::tools::{self, Tools};
 
 const MAX_SEARCH_RESULTS: u32 = 30;
-const MAX_CHANNEL_VIDEOS: u32 = 15;
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Video {
     pub id: String,
@@ -34,9 +33,13 @@ pub fn search(query: &str) -> Result<Vec<Video>, String> {
 }
 
 /// The newest videos of a channel. Its "videos" tab contains no Shorts.
-pub fn of_channel(tools: &Tools, channel_id: &str) -> Result<Vec<Video>, Option<String>> {
+pub fn of_channel(
+    tools: &Tools,
+    channel_id: &str,
+    limit: u32,
+) -> Result<Vec<Video>, Option<String>> {
     let target = format!("https://www.youtube.com/channel/{channel_id}/videos");
-    list(tools, &target, MAX_CHANNEL_VIDEOS)
+    list(tools, &target, limit)
 }
 
 /// The error is what yt-dlp reported, if it is readable.

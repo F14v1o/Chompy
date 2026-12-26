@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { count, importLibrary, openExportPage, type ImportSummary } from "./api";
+import type { Theme } from "./settings";
+
+type Props = {
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
+  onImported: () => void;
+  onLegal: () => void;
+};
+
+const THEMES: [Theme, string][] = [
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+function describe({ channels, playlists, videos }: ImportSummary): string {
+  if (channels + playlists + videos === 0) return "Everything in this file was already here.";
+  return `Added ${count(channels, "channel")}, ${count(playlists, "playlist")} and ${count(videos, "playlist video")}.`;
+}
+
+export default function SettingsPage({ theme, onTheme, onImported, onLegal }: Props) {
+  const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
+
+  async function run(action: () => Promise<string | null>) {
+    setResult(null);
+    try {
+      const text = await action();
+      if (text) setResult({ text, failed: false });
+    } catch (error) {
+      setResult({ text: String(error), failed: true });
+    }
+  }
+
+  async function pickFile() {
+    setImporting(true);
+    await run(async () => {
+      const summary = await importLibrary();
+      if (!summary) return null;
+      onImported();
+      return describe(summary);
+    });
+    setImporting(false);
+  }
+
+  return (
+    <section className="settings">
+      <h1>Settings</h1>
+
+      <div className="card">
+        <h2>Import subscriptions and playlists</h2>
+        <p className="muted">
+          Bring them over from YouTube with the ZIP file from Google Takeout. It is read on this
+          computer and never uploaded.
+        </p>
+        <ol>
+          <li>
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                void run(async () => {
+                  await openExportPage();
+                  return null;
+                })
+              }
+            >
+              Open Google Takeout
+            </button>{" "}
+            in your browser and sign in there.
+          </li>
+          <li>Select only subscriptions and playlists, then create and download the export.</li>
+          <li>Choose the ZIP file here. If there are several, select them all.</li>
+        </ol>
+        <button type="button" disabled={importing} onClick={() => void pickFile()}>
+          {importing ? "Importing…" : "Choose ZIP file"}
+        </button>
+        <p className={result?.failed ? "error" : undefined} aria-live="polite">
+          {result?.text}
+        </p>
+      </div>
+
+      <div className="card">
+        <h2>Appearance</h2>
+        <div className="segments" role="group" aria-label="Appearance">
+          {THEMES.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={theme === value}
+              onClick={() => onTheme(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <button type="button" className="link" onClick={onLegal}>
+        Legal
+      </button>
+    </section>
+  );
+}

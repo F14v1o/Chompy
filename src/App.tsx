@@ -1,22 +1,35 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
+  canBlur,
   checkTools,
   listChannels,
+  loadAvatars,
   searchVideos,
   videoId,
   type Channel,
+  type Playlist,
   type ToolReport,
   type Video,
 } from "./api";
+import { ChannelList, ChannelPage } from "./Channels";
+import Feed from "./Feed";
+import Icon from "./Icons";
 import Legal from "./Legal";
-import Results from "./Results";
-import { useStored, type Theme } from "./settings";
+import { PlaylistList, PlaylistPage } from "./Playlists";
+import { SaveDialog } from "./Save";
+import { useMediaQuery, useStored, type Theme } from "./settings";
+import SettingsPage from "./SettingsPage";
 import Setup from "./Setup";
-import Subscriptions from "./Subscriptions";
+import Sidebar from "./Sidebar";
+import Videos from "./Videos";
 import Watch, { type WatchTarget } from "./Watch";
 
+export type Page =
+  | { name: "home" | "search" | "playlists" | "channels" | "settings" | "legal" }
+  | { name: "playlist"; playlist: Playlist }
+  | { name: "channel"; channel: Channel };
+
 type SearchState =
-  | { state: "empty" }
   | { state: "searching" }
   | { state: "done"; videos: Video[] }
   | { state: "error"; message: string };
@@ -24,37 +37,94 @@ type SearchState =
 const looksLikeLink = (text: string) => /^(https?:\/\/\S+|[\w.-]+\.[a-z]{2,}\/\S+)$/i.test(text);
 
 export default function App() {
+  const [page, setPage] = useState<Page>({ name: "home" });
+  /** Counts page changes, so reopening a page starts it afresh. */
+  const [visit, setVisit] = useState(0);
   const [query, setQuery] = useState("");
-  const [search, setSearch] = useState<SearchState>({ state: "empty" });
-  const [watching, setWatching] = useState<WatchTarget | null>(null);
-  const [showLegal, setShowLegal] = useState(false);
+  const [search, setSearch] = useState<SearchState>({ state: "searching" });
+  const [watching, setWatching] = useState<{ target: WatchTarget; queue: Video[] } | null>(null);
+  const [saving, setSaving] = useState<Video | null>(null);
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const [report, setReport] = useState<ToolReport | null>(null);
   const [channels, setChannels] = useState<Channel[] | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [theme, setTheme] = useStored<Theme>("theme", "system");
+
+  // Wide windows make room for the sidebar. In narrow ones it covers the page.
+  const narrow = useMediaQuery("(max-width: 860px)");
+  const [sidebar, setSidebar] = useStored<"open" | "closed">("sidebar", "open");
+  const [drawer, setDrawer] = useState(false);
+  const expanded = narrow ? drawer : sidebar === "open";
+
   const latestSearch = useRef(0);
+  const scrollPosition = useRef(0);
 
   const refreshTools = () => void checkTools().then(setReport);
-  const refreshChannels = () => void listChannels().then(setChannels);
+  const refreshChannels = useCallback(
+    () => void listChannels().then(setChannels, (error) => setFailure(String(error))),
+    [],
+  );
   useEffect(() => {
+    void canBlur().then((blur) => (document.documentElement.dataset.blur = blur ? "on" : "off"));
     refreshTools();
     refreshChannels();
-  }, []);
+  }, [refreshChannels]);
+
+  // Pictures are decoration, so a failure only means that letters stay in their place.
+  const channelIds = channels?.map((channel) => channel.id).join();
+  useEffect(() => {
+    if (channelIds) loadAvatars().then((found) => found && refreshChannels(), console.warn);
+  }, [channelIds, refreshChannels]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setDrawer(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer]);
+
+  // The page stays in place while a video plays, but hiding it loses the scroll position.
+  const isWatching = watching !== null;
+  useLayoutEffect(() => {
+    if (!isWatching) window.scrollTo(0, scrollPosition.current);
+  }, [isWatching]);
+
+  function navigate(target: Page) {
+    latestSearch.current++;
+    scrollPosition.current = 0;
+    window.scrollTo(0, 0);
+    if (target.name !== "search") setQuery("");
+    setDrawer(false);
+    setWatching(null);
+    setVisit((visit) => visit + 1);
+    setPage(target);
+  }
+
+  function watch(target: WatchTarget, queue: Video[] = []) {
+    if (!isWatching) scrollPosition.current = window.scrollY;
+    setWatching({ target, queue });
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = query.trim();
+    if (!text) return;
+    navigate({ name: "search" });
+    setSearch({ state: "searching" });
     // A slow earlier search must not overwrite a newer one.
     const current = ++latestSearch.current;
     try {
       if (looksLikeLink(text)) {
-        setWatching({ id: await videoId(text) });
+        const id = await videoId(text);
+        if (current !== latestSearch.current) return;
+        navigate({ name: "home" });
+        watch({ id });
         return;
       }
-      setSearch({ state: "searching" });
       const videos = await searchVideos(text);
       if (current === latestSearch.current) setSearch({ state: "done", videos });
     } catch (error) {
@@ -62,89 +132,176 @@ export default function App() {
     }
   }
 
-  if (watching) {
-    return (
-      <Watch
-        key={watching.id}
-        target={watching}
-        channels={channels ?? []}
-        onChannelsChanged={refreshChannels}
-        onBack={() => setWatching(null)}
-      />
-    );
-  }
-  if (showLegal) return <Legal onBack={() => setShowLegal(false)} />;
+  // Wait for the channels, so the empty start page does not flash before the feed.
+  if (!channels) return failure && <p className="error page">{failure}</p>;
 
-  function goHome() {
-    latestSearch.current++;
-    setQuery("");
-    setSearch({ state: "empty" });
-  }
+  const isSubscribed = (id: string) => channels.some((channel) => channel.id === id);
 
-  // Wait for the channels, so the start page does not flash before the feed.
-  if (!channels) return null;
-  const home = search.state === "empty";
-  const hasFeed = channels.length > 0;
+  const content = () => {
+    switch (page.name) {
+      case "home":
+        return channels.length > 0 ? (
+          <Feed channels={channels} onOpen={watch} onSave={setSaving} />
+        ) : (
+          <section className="welcome">
+            <span className="logo" aria-hidden="true" />
+            <h1>Your videos, nothing else</h1>
+            <p className="muted">
+              Search for a video and subscribe to its channel, or bring your subscriptions with you.
+            </p>
+            <button type="button" onClick={() => navigate({ name: "settings" })}>
+              Import subscriptions
+            </button>
+          </section>
+        );
+      case "search":
+        return (
+          <section className="narrow">
+            <div aria-live="polite">
+              {search.state === "searching" && <p className="muted">Searching…</p>}
+              {search.state === "error" && <p className="error">{search.message}</p>}
+              {search.state === "done" && search.videos.length === 0 && (
+                <p className="muted">No videos found.</p>
+              )}
+            </div>
+            {search.state === "done" && (
+              <Videos layout="rows" videos={search.videos} onOpen={watch} onSave={setSaving} />
+            )}
+          </section>
+        );
+      case "playlists":
+        return <PlaylistList onOpen={(playlist) => navigate({ name: "playlist", playlist })} />;
+      case "playlist":
+        return (
+          <PlaylistPage
+            playlist={page.playlist}
+            version={libraryVersion}
+            onOpen={watch}
+            onSave={setSaving}
+            onLeave={() => navigate({ name: "playlists" })}
+          />
+        );
+      case "channels":
+        return (
+          <ChannelList
+            channels={channels}
+            onChanged={refreshChannels}
+            onOpen={(channel) => navigate({ name: "channel", channel })}
+            onImport={() => navigate({ name: "settings" })}
+          />
+        );
+      case "channel":
+        return (
+          <ChannelPage
+            channel={page.channel}
+            subscribed={isSubscribed(page.channel.id)}
+            onChanged={refreshChannels}
+            onOpen={watch}
+            onSave={setSaving}
+          />
+        );
+      case "settings":
+        return (
+          <SettingsPage
+            theme={theme}
+            onTheme={setTheme}
+            onImported={refreshChannels}
+            onLegal={() => navigate({ name: "legal" })}
+          />
+        );
+      case "legal":
+        return <Legal onBack={() => navigate({ name: "settings" })} />;
+    }
+  };
+
+  const position = watching?.queue.findIndex((video) => video.id === watching.target.id) ?? -1;
+  const neighbour = (offset: number) => {
+    const video = position < 0 ? undefined : watching?.queue[position + offset];
+    return video && (() => watch(video, watching!.queue));
+  };
 
   return (
-    <main className={home && !hasFeed ? "start" : undefined}>
-      <header>
-        <h1>
-          <button type="button" className="home" onClick={goHome}>
-            <span className="logo" aria-hidden="true" />
-            HaiRohr
-          </button>
-        </h1>
-        <form onSubmit={submit} role="search">
-          <input
-            type="text"
-            aria-label="Search or paste a link"
-            placeholder="Search or paste a link"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="submit" disabled={!query.trim() || !report?.ready}>
-            Search
-          </button>
-        </form>
-      </header>
-
-      {report && !report.ready && <Setup report={report} onCheck={refreshTools} />}
-
-      <div aria-live="polite">
-        {search.state === "searching" && <p className="muted">Searching…</p>}
-        {search.state === "error" && <p className="error">{search.message}</p>}
-      </div>
-      {search.state === "done" &&
-        (search.videos.length > 0 ? (
-          <Results videos={search.videos} onOpen={setWatching} />
-        ) : (
-          <p className="muted">No videos found.</p>
-        ))}
-      {home && hasFeed && (
-        <Subscriptions
-          channels={channels}
+    <>
+      {watching && (
+        <Watch
+          key={watching.target.id}
+          target={watching.target}
+          isSubscribed={isSubscribed}
           onChannelsChanged={refreshChannels}
-          onOpen={setWatching}
+          onOpenChannel={(channel) => navigate({ name: "channel", channel })}
+          onPrevious={neighbour(-1)}
+          onNext={neighbour(1)}
+          onBack={() => {
+            setLibraryVersion((version) => version + 1);
+            setWatching(null);
+          }}
         />
       )}
+      <div className="shell" data-sidebar={expanded ? "open" : "closed"} hidden={isWatching}>
+        <header className="topbar glass">
+          <div className="brand">
+            <button
+              type="button"
+              className="round"
+              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={expanded}
+              aria-controls="sidebar"
+              onClick={() =>
+                narrow ? setDrawer(!drawer) : setSidebar(sidebar === "open" ? "closed" : "open")
+              }
+            >
+              <Icon name="menu" />
+            </button>
+            <button type="button" className="home" onClick={() => navigate({ name: "home" })}>
+              <span className="logo" aria-hidden="true" />
+              Chompy
+            </button>
+          </div>
+          <form className="search" onSubmit={submit} role="search">
+            <input
+              type="text"
+              aria-label="Search or paste a link"
+              placeholder="Search or paste a link"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {query && (
+              <button type="button" className="round" aria-label="Clear" onClick={() => setQuery("")}>
+                <Icon name="close" />
+              </button>
+            )}
+            <button
+              type="submit"
+              className="submit"
+              title="Search"
+              aria-label="Search"
+              disabled={!query.trim() || !report?.ready}
+            >
+              <Icon name="search" />
+            </button>
+          </form>
+        </header>
 
-      <footer>
-        <label>
-          Appearance{" "}
-          <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-        <button type="button" className="link" onClick={() => setShowLegal(true)}>
-          Legal
-        </button>
-      </footer>
-    </main>
+        {narrow && drawer && <div className="backdrop" onClick={() => setDrawer(false)} />}
+        <Sidebar page={page} channels={channels} expanded={expanded} onNavigate={navigate} />
+
+        <main className="page">
+          {report && !report.ready && <Setup report={report} onCheck={refreshTools} />}
+          <div key={visit}>{content()}</div>
+        </main>
+      </div>
+      {saving && (
+        <SaveDialog
+          video={saving}
+          onClose={() => {
+            setSaving(null);
+            setLibraryVersion((version) => version + 1);
+          }}
+        />
+      )}
+    </>
   );
 }

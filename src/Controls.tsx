@@ -28,6 +28,9 @@ type Props = {
   fullscreen: boolean;
   onQuality: (height: number) => void;
   onFullscreen: () => void;
+  /** Only while playing a playlist. */
+  onPrevious?: () => void;
+  onNext?: () => void;
 };
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -90,9 +93,31 @@ export default function Controls(props: Props) {
         tabIndex={-1}
       />
       <div className="buttons">
+        {(props.onPrevious || props.onNext) && (
+          <button
+            type="button"
+            title="Previous video"
+            aria-label="Previous video"
+            disabled={!props.onPrevious}
+            onClick={props.onPrevious}
+          >
+            <Icon name="previous" />
+          </button>
+        )}
         <button type="button" title={playLabel} aria-label={playLabel} disabled={!ready} onClick={togglePlay}>
           <Icon name={ended ? "replay" : paused ? "play" : "pause"} />
         </button>
+        {(props.onPrevious || props.onNext) && (
+          <button
+            type="button"
+            title="Next video"
+            aria-label="Next video"
+            disabled={!props.onNext}
+            onClick={props.onNext}
+          >
+            <Icon name="next" />
+          </button>
+        )}
         <button
           type="button"
           title={playback.mute ? "Unmute" : "Mute"}

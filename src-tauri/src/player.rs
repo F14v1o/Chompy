@@ -201,7 +201,7 @@ fn mpv_args(
 ) -> Vec<String> {
     let mut args = vec![
         // Ignore the user's own mpv and yt-dlp settings. They could contain
-        // browser cookies that would link an account to HaiRohr.
+        // browser cookies that would link an account to Chompy.
         "--no-config".into(),
         "--ytdl-raw-options-append=ignore-config=".into(),
         format!("--ytdl-raw-options-append=js-runtimes={}", tools.js_runtime),
@@ -224,8 +224,8 @@ fn mpv_args(
         "--input-terminal=no".into(),
         "--term-status-msg=".into(),
         "--msg-level=all=error".into(),
-        "--title=HaiRohr".into(),
-        "--audio-client-name=HaiRohr".into(),
+        "--title=Chompy".into(),
+        "--audio-client-name=Chompy".into(),
     ];
     args.extend(window.map(|id| format!("--wid={id}")));
     if cfg!(target_os = "linux") && window.is_some() {
@@ -256,7 +256,7 @@ pub fn play(app: &AppHandle, video_id: &str, options: &PlayOptions) -> Result<()
     if cfg!(target_os = "linux") && window.is_some() {
         // Embedding only works through X11, so mpv must not find Wayland.
         command
-            .env("WAYLAND_DISPLAY", "hairohr-disabled")
+            .env("WAYLAND_DISPLAY", "chompy-disabled")
             .env("XDG_SESSION_TYPE", "x11");
     }
     let mut child = command

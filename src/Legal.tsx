@@ -1,12 +1,14 @@
+import Icon from "./Icons";
+
 export default function Legal({ onBack }: { onBack: () => void }) {
   return (
-    <main>
-      <button type="button" className="link" onClick={onBack}>
-        Back
+    <section className="narrow">
+      <button type="button" className="back" onClick={onBack}>
+        <Icon name="back" /> Settings
       </button>
       <h1>Legal</h1>
       <p>
-        HaiRohr is an independent, unofficial project. It is not affiliated with, endorsed by or
+        Chompy is an independent, unofficial project. It is not affiliated with, endorsed by or
         reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC.
       </p>
       <p>
@@ -15,6 +17,6 @@ export default function Legal({ onBack }: { onBack: () => void }) {
         services they use.
       </p>
       <p>The software is provided without warranty of any kind.</p>
-    </main>
+    </section>
   );
 }

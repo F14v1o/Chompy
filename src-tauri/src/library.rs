@@ -1,4 +1,5 @@
 //! Subscriptions and their videos, stored in one local database file.
+//! Playlists live in the same file, see `playlists.rs`.
 
 use std::{path::Path, sync::Mutex};
 
@@ -10,7 +11,8 @@ use crate::videos::Video;
 const FEED_LENGTH: u32 = 200;
 
 /// Each entry upgrades the database by one version. Never change an existing one.
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE channels (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL
@@ -25,22 +27,46 @@ const MIGRATIONS: [&str; 1] = ["
     ) STRICT;
     CREATE INDEX videos_by_date ON videos (published DESC);
     CREATE INDEX videos_by_channel ON videos (channel_id);
-"];
+",
+    "
+    ALTER TABLE channels ADD COLUMN avatar TEXT;
+    CREATE TABLE playlists (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE
+    ) STRICT;
+    -- An imported video starts without a title. An empty title means there is none to find.
+    CREATE TABLE playlist_videos (
+        playlist_id INTEGER NOT NULL REFERENCES playlists (id) ON DELETE CASCADE,
+        video_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        title TEXT,
+        channel TEXT,
+        channel_id TEXT,
+        duration REAL,
+        published INTEGER,
+        PRIMARY KEY (playlist_id, video_id)
+    ) STRICT;
+    CREATE INDEX playlist_videos_by_video ON playlist_videos (video_id);
+",
+];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Channel {
     pub id: String,
     pub name: String,
+    /// Address of the channel picture, once it is known.
+    #[serde(default)]
+    pub avatar: Option<String>,
 }
 
-pub struct Library(Mutex<Connection>);
+pub struct Library(pub(crate) Mutex<Connection>);
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
         Self::prepare(Connection::open(path)?)
     }
 
-    fn prepare(mut connection: Connection) -> Result<Self> {
+    pub(crate) fn prepare(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", true)?;
         let version: usize =
             connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -54,12 +80,20 @@ impl Library {
     }
 
     pub fn subscribe(&self, channel: &Channel) -> Result<()> {
-        self.0.lock().unwrap().execute(
-            "INSERT INTO channels (id, name) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name",
-            params![channel.id, channel.name],
-        )?;
-        Ok(())
+        self.subscribe_all(std::slice::from_ref(channel))
+    }
+
+    pub fn subscribe_all(&self, channels: &[Channel]) -> Result<()> {
+        let mut connection = self.0.lock().unwrap();
+        let transaction = connection.transaction()?;
+        for channel in channels {
+            transaction.execute(
+                "INSERT INTO channels (id, name) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET name = excluded.name",
+                params![channel.id, channel.name],
+            )?;
+        }
+        transaction.commit()
     }
 
     /// Also removes the channel's videos from the feed.
@@ -71,15 +105,24 @@ impl Library {
 
     pub fn channels(&self) -> Result<Vec<Channel>> {
         let connection = self.0.lock().unwrap();
-        let mut statement =
-            connection.prepare("SELECT id, name FROM channels ORDER BY name COLLATE NOCASE")?;
+        let mut statement = connection
+            .prepare("SELECT id, name, avatar FROM channels ORDER BY name COLLATE NOCASE")?;
         let rows = statement.query_map([], |row| {
             Ok(Channel {
                 id: row.get(0)?,
                 name: row.get(1)?,
+                avatar: row.get(2)?,
             })
         })?;
         rows.collect()
+    }
+
+    pub fn set_avatar(&self, channel_id: &str, avatar: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE channels SET avatar = ?2 WHERE id = ?1",
+            [channel_id, avatar],
+        )?;
+        Ok(())
     }
 
     /// Adds new videos and updates known ones. Rough dates never replace known ones.
@@ -113,15 +156,16 @@ impl Library {
         transaction.commit()
     }
 
-    /// The newest videos of all subscriptions, newest first.
-    pub fn feed(&self) -> Result<Vec<Video>> {
+    /// The newest videos of one or all subscriptions, newest first.
+    pub fn feed(&self, channel_id: Option<&str>) -> Result<Vec<Video>> {
         let connection = self.0.lock().unwrap();
         let mut statement = connection.prepare(
             "SELECT videos.id, title, name, channel_id, duration, live, published
              FROM videos JOIN channels ON channels.id = channel_id
-             ORDER BY published DESC LIMIT ?1",
+             WHERE ?1 IS NULL OR channel_id = ?1
+             ORDER BY published DESC LIMIT ?2",
         )?;
-        let rows = statement.query_map([FEED_LENGTH], |row| {
+        let rows = statement.query_map(params![channel_id, FEED_LENGTH], |row| {
             Ok(Video {
                 id: row.get(0)?,
                 title: row.get(1)?,
@@ -159,6 +203,7 @@ mod tests {
                 .subscribe(&Channel {
                     id: id.into(),
                     name: name.into(),
+                    avatar: None,
                 })
                 .unwrap();
         }
@@ -172,8 +217,14 @@ mod tests {
             .store("UCa", &[video("1", 100), video("3", 300)], true)
             .unwrap();
         library.store("UCb", &[video("2", 200)], true).unwrap();
-        let ids: Vec<String> = library.feed().unwrap().into_iter().map(|v| v.id).collect();
+        let ids: Vec<String> = library
+            .feed(None)
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
         assert_eq!(ids, ["3", "2", "1"]);
+        assert_eq!(library.feed(Some("UCb")).unwrap().len(), 1);
         assert_eq!(library.channels().unwrap()[0].name, "Alpha");
     }
 
@@ -192,7 +243,7 @@ mod tests {
             .unwrap();
         library.store("UCa", &[video("1", 123)], true).unwrap();
         library.store("UCa", &[video("1", 999)], false).unwrap();
-        let feed = library.feed().unwrap();
+        let feed = library.feed(None).unwrap();
         assert_eq!(
             (feed[0].published, feed[0].duration),
             (Some(123), Some(60.0))
@@ -205,7 +256,19 @@ mod tests {
         library.store("UCa", &[video("1", 100)], true).unwrap();
         library.unsubscribe("UCa").unwrap();
         library.store("UCa", &[video("2", 200)], true).unwrap();
-        assert!(library.feed().unwrap().is_empty());
+        assert!(library.feed(None).unwrap().is_empty());
         assert_eq!(library.channels().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn upgrades_a_database_from_the_first_version() {
+        let old = Connection::open_in_memory().unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        old.execute("INSERT INTO channels VALUES ('UCa', 'Alpha')", [])
+            .unwrap();
+        let library = Library::prepare(old).unwrap();
+        assert_eq!(library.channels().unwrap()[0].avatar, None);
+        assert!(library.playlists().unwrap().is_empty());
     }
 }

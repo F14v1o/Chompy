@@ -21,7 +21,7 @@ pub struct Connection(BufReader<Stream>);
 
 /// A fresh address for one mpv process.
 pub fn address(session: u64) -> PathBuf {
-    let name = format!("hairohr-{}-{session}", std::process::id());
+    let name = format!("chompy-{}-{session}", std::process::id());
     #[cfg(windows)]
     return PathBuf::from(format!(r"\\.\pipe\{name}"));
     #[cfg(unix)]

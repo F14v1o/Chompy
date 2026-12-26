@@ -14,7 +14,10 @@ export type Video = {
   published: number | null;
 };
 
-export type Channel = { id: string; name: string };
+export type Channel = { id: string; name: string; avatar?: string | null };
+export type Playlist = { id: number; name: string; count: number; cover: string | null };
+/** How much an import added. */
+export type ImportSummary = { channels: number; playlists: number; videos: number };
 export type Progress = { done: number; total: number };
 
 /** Mirrors `PlayerStatus` in src-tauri/src/player.rs */
@@ -38,23 +41,56 @@ export type PlayOptions = { maxHeight: number; volume: number; speed: number; st
 
 export type Bounds = { x: number; y: number; width: number; height: number; clipBottom: number };
 
+export const canBlur = () => invoke<boolean>("can_blur");
 export const checkTools = () => invoke<ToolReport>("check_tools");
 export const videoId = (link: string) => invoke<string>("video_id", { link });
 export const searchVideos = (query: string) => invoke<Video[]>("search_videos", { query });
 export const listChannels = () => invoke<Channel[]>("channels");
 export const subscribe = (channel: Channel) => invoke("subscribe", { channel });
 export const unsubscribe = (id: string) => invoke("unsubscribe", { id });
-export const loadFeed = () => invoke<Video[]>("feed");
+export const loadAvatars = () => invoke<boolean>("load_avatars");
+/** Videos that are already known, of one or all subscriptions. */
+export const loadFeed = (channel?: string) => invoke<Video[]>("feed", { channel });
+export const loadChannel = (id: string) => invoke<Video[]>("channel_videos", { id });
 
 let runningRefresh: Promise<string[]> | null = null;
 /**
  * Resolves to the names of channels that could not be checked.
- * Joins a refresh that is still running, for example after watching a video.
+ * Joins a refresh that is still running, for example after leaving and reopening the page.
  */
-export function refreshFeed(): Promise<string[]> {
-  runningRefresh ??= invoke<string[]>("refresh_feed").finally(() => (runningRefresh = null));
+export function refreshFeed(channels: Channel[]): Promise<string[]> {
+  runningRefresh ??= invoke<string[]>("refresh_feed")
+    .then((failed) => {
+      localStorage.setItem("feed-refreshed", String(Date.now()));
+      localStorage.setItem("feed-channels", channels.map((channel) => channel.id).join());
+      return failed;
+    })
+    .finally(() => (runningRefresh = null));
   return runningRefresh;
 }
+
+/** Whether a channel was never checked, or the last check was long ago. */
+export function feedIsOutdated(channels: Channel[]): boolean {
+  const checked = new Set((localStorage.getItem("feed-channels") ?? "").split(","));
+  const age = Date.now() - Number(localStorage.getItem("feed-refreshed"));
+  return age > 15 * 60_000 || channels.some((channel) => !checked.has(channel.id));
+}
+
+export const listPlaylists = () => invoke<Playlist[]>("playlists");
+export const createPlaylist = (name: string) => invoke<number>("create_playlist", { name });
+export const renamePlaylist = (id: number, name: string) => invoke("rename_playlist", { id, name });
+export const deletePlaylist = (id: number) => invoke("delete_playlist", { id });
+export const loadPlaylist = (id: number) => invoke<Video[]>("playlist_videos", { id });
+export const playlistsWith = (video: string) => invoke<number[]>("playlists_with", { video });
+export const addToPlaylist = (id: number, video: Video) => invoke("add_to_playlist", { id, video });
+export const removeFromPlaylist = (id: number, video: string) =>
+  invoke("remove_from_playlist", { id, video });
+/** Looks up some missing titles. Resolves to how many it settled. */
+export const completePlaylist = (id: number) => invoke<number>("complete_playlist", { id });
+
+export const openExportPage = () => invoke("open_export_page");
+/** Resolves to null if the user picked no file. */
+export const importLibrary = () => invoke<ImportSummary | null>("import_library");
 
 export const play = (id: string, options: PlayOptions) => invoke("play", { id, options });
 export const stop = () => invoke("stop");
@@ -69,6 +105,9 @@ export function formatTime(seconds: number): string {
     ? `${hours}:${pad(minutes)}:${pad(total % 60)}`
     : `${minutes}:${pad(total % 60)}`;
 }
+
+/** "1 video", "3 videos" */
+export const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 
 const AGE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365.25 * 86400],

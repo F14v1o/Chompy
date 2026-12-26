@@ -22,7 +22,7 @@ pub fn video_id(input: &str) -> Result<String, &'static str> {
     let id = match host {
         "youtu.be" => first.to_owned(),
         "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => match first {
-            "shorts" => return Err("HaiRohr does not play Shorts."),
+            "shorts" => return Err("Chompy does not play Shorts."),
             "watch" => url
                 .query_pairs()
                 .find(|(key, _)| key == "v")

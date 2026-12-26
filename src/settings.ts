@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 export type Theme = "system" | "light" | "dark";
 
@@ -13,4 +13,16 @@ export function useStored<T extends string | number>(key: string, fallback: T) {
   });
   useEffect(() => localStorage.setItem(key, String(value)), [key, value]);
   return [value, setValue] as const;
+}
+
+/** Whether a CSS media query currently applies. */
+export function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+  );
 }

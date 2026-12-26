@@ -18,7 +18,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use ureq::Agent;
 
 use crate::{
-    library::{Channel, Library},
+    library::Library,
     tools,
     videos::{self, Video},
 };
@@ -26,11 +26,19 @@ use crate::{
 const FEED_WORKERS: usize = 8;
 /// yt-dlp needs far more memory and time per channel than a feed.
 const YT_DLP_WORKERS: usize = 3;
+const CHANNEL_VIDEOS: u32 = 15;
 
 #[derive(Clone, Serialize)]
 pub struct Progress {
     done: usize,
     total: usize,
+}
+
+pub fn agent() -> Agent {
+    Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .into()
 }
 
 /// Returns the names of channels that could not be checked.
@@ -46,10 +54,7 @@ pub fn refresh(
         report(Progress { done, total });
     };
 
-    let agent: Agent = Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .build()
-        .into();
+    let agent = agent();
     let without_feed = for_each(channels, FEED_WORKERS, |channel| {
         let videos = from_feed(&agent, &channel.id)?;
         library.store(&channel.id, &videos, true).ok()?;
@@ -59,28 +64,28 @@ pub fn refresh(
 
     let tools = tools::locate();
     let failed = for_each(without_feed, YT_DLP_WORKERS, |channel| {
-        let videos = videos::of_channel(tools.as_ref()?, &channel.id).ok();
+        let videos = videos::of_channel(tools.as_ref()?, &channel.id, CHANNEL_VIDEOS).ok();
         finish();
         library.store(&channel.id, &videos?, false).ok()
     });
     Ok(failed.into_iter().map(|channel| channel.name).collect())
 }
 
-/// Runs `work` for all channels in parallel and returns those where it failed.
-fn for_each(
-    channels: Vec<Channel>,
+/// Runs `work` for all items in parallel and returns those where it failed.
+pub fn for_each<T: Send>(
+    items: Vec<T>,
     workers: usize,
-    work: impl Fn(&Channel) -> Option<()> + Sync,
-) -> Vec<Channel> {
-    let queue = Mutex::new(channels.into_iter());
+    work: impl Fn(&T) -> Option<()> + Sync,
+) -> Vec<T> {
+    let queue = Mutex::new(items.into_iter());
     let failed = Mutex::new(Vec::new());
     thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| loop {
                 let next = queue.lock().unwrap().next();
-                let Some(channel) = next else { break };
-                if work(&channel).is_none() {
-                    failed.lock().unwrap().push(channel);
+                let Some(item) = next else { break };
+                if work(&item).is_none() {
+                    failed.lock().unwrap().push(item);
                 }
             });
         }
@@ -146,6 +151,7 @@ fn video(entry: Node) -> Option<Video> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::Channel;
 
     #[test]
     fn reads_a_feed_without_shorts() {
@@ -181,6 +187,7 @@ mod tests {
         let channels = (0..20).map(|n| Channel {
             id: n.to_string(),
             name: String::new(),
+            avatar: None,
         });
         let failed = for_each(channels.collect(), 4, |c| (c.id != "7").then_some(()));
         assert_eq!(failed.len(), 1);

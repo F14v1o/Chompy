@@ -1,19 +1,28 @@
 // Prevents an extra console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod details;
 mod feed;
+mod import;
 mod ipc;
 mod library;
 mod link;
 mod player;
+mod playlists;
 mod tools;
 mod video_window;
 mod videos;
 
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use std::path::Path;
 
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use import::Summary;
 use library::{Channel, Library};
 use player::{Control, PlayOptions, Player};
+use playlists::Playlist;
 use tools::ToolReport;
 use video_window::Bounds;
 use videos::Video;
@@ -58,7 +67,7 @@ fn set_video_bounds(player: State<Player>, bounds: Bounds) {
 }
 
 fn database_error(error: rusqlite::Error) -> String {
-    format!("Your subscriptions could not be read or saved: {error}")
+    format!("Your library could not be read or saved: {error}")
 }
 
 #[tauri::command(async)]
@@ -79,9 +88,10 @@ fn unsubscribe(library: State<Library>, id: &str) -> Result<(), String> {
     library.unsubscribe(id).map_err(database_error)
 }
 
+/// Known videos of one or all subscriptions, without going online.
 #[tauri::command(async)]
-fn feed(library: State<Library>) -> Result<Vec<Video>, String> {
-    library.feed().map_err(database_error)
+fn feed(library: State<Library>, channel: Option<&str>) -> Result<Vec<Video>, String> {
+    library.feed(channel).map_err(database_error)
 }
 
 /// Looks for new videos. Returns the names of channels that could not be checked.
@@ -91,6 +101,155 @@ fn refresh_feed(app: AppHandle, library: State<Library>) -> Result<Vec<String>, 
         let _ = app.emit("feed-progress", progress);
     })
     .map_err(database_error)
+}
+
+/// The current videos of a channel, subscribed or not.
+#[tauri::command(async)]
+fn channel_videos(library: State<Library>, id: &str) -> Result<Vec<Video>, String> {
+    if !link::is_channel_id(id) {
+        return Err("This is not a valid channel.".into());
+    }
+    let tools = tools::locate().ok_or("A program needed for loading videos is missing.")?;
+    let videos = videos::of_channel(&tools, id, 60).map_err(|detail| {
+        let detail = detail.unwrap_or_default();
+        format!("The channel could not be loaded. {detail}")
+            .trim_end()
+            .to_owned()
+    })?;
+    library.store(id, &videos, false).map_err(database_error)?;
+    Ok(videos)
+}
+
+/// Looks up missing channel pictures. Returns whether it found any.
+#[tauri::command(async)]
+fn load_avatars(library: State<Library>) -> Result<bool, String> {
+    details::load_avatars(&library).map_err(database_error)
+}
+
+fn playlist_error(error: rusqlite::Error) -> String {
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
+        "You already have a playlist with this name.".into()
+    } else {
+        database_error(error)
+    }
+}
+
+fn playlist_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the playlist a name.".into());
+    }
+    Ok(name)
+}
+
+#[tauri::command(async)]
+fn playlists(library: State<Library>) -> Result<Vec<Playlist>, String> {
+    library.playlists().map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn create_playlist(library: State<Library>, name: &str) -> Result<i64, String> {
+    library
+        .create_playlist(playlist_name(name)?)
+        .map_err(playlist_error)
+}
+
+#[tauri::command(async)]
+fn rename_playlist(library: State<Library>, id: i64, name: &str) -> Result<(), String> {
+    library
+        .rename_playlist(id, playlist_name(name)?)
+        .map_err(playlist_error)
+}
+
+#[tauri::command(async)]
+fn delete_playlist(library: State<Library>, id: i64) -> Result<(), String> {
+    library.delete_playlist(id).map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn playlist_videos(library: State<Library>, id: i64) -> Result<Vec<Video>, String> {
+    library.playlist_videos(id).map_err(database_error)
+}
+
+/// The ids of the playlists that contain a video.
+#[tauri::command(async)]
+fn playlists_with(library: State<Library>, video: &str) -> Result<Vec<i64>, String> {
+    library.playlists_with(video).map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn add_to_playlist(library: State<Library>, id: i64, video: Video) -> Result<(), String> {
+    if !link::is_video_id(&video.id) {
+        return Err("This is not a valid video.".into());
+    }
+    library.add_to_playlist(id, &video).map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn remove_from_playlist(library: State<Library>, id: i64, video: &str) -> Result<(), String> {
+    library
+        .remove_from_playlist(id, video)
+        .map_err(database_error)
+}
+
+/// Looks up some missing titles of a playlist. Returns how many it settled.
+#[tauri::command(async)]
+fn complete_playlist(library: State<Library>, id: i64) -> Result<usize, String> {
+    details::complete_playlist(&library, id).map_err(database_error)
+}
+
+/// Asks for the export files and reads them. Returns nothing if the user cancels.
+#[tauri::command(async)]
+fn import_library(
+    window: WebviewWindow,
+    library: State<Library>,
+) -> Result<Option<Summary>, String> {
+    let files = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("ZIP file", &["zip"])
+        .blocking_pick_files();
+    let Some(files) = files else { return Ok(None) };
+    let mut export = import::Export::default();
+    for file in files {
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        export.read(&path)?;
+    }
+    if export.is_empty() {
+        return Err("There are no subscriptions or playlists in this file.".into());
+    }
+    export.save(&library).map(Some).map_err(database_error)
+}
+
+/// Opens the export page in the browser. Signing in happens there, never in the app.
+#[tauri::command]
+fn open_export_page(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(
+            "https://takeout.google.com/takeout/custom/youtube",
+            None::<&str>,
+        )
+        .map_err(|error| error.to_string())
+}
+
+/// The app had another name at first, and with it another folder.
+fn adopt_old_library(folder: &Path) {
+    let old = folder.with_file_name("io.github.f14v1o.hairohr");
+    let (old, new) = (old.join("library.db"), folder.join("library.db"));
+    if old.exists() && !new.exists() {
+        if let Err(error) = std::fs::rename(&old, &new) {
+            eprintln!("The previous library could not be moved: {error}");
+        }
+    }
+}
+
+/// Without its GPU renderer, WebKit draws translucent areas without blurring
+/// what is behind them, which makes text on top hard to read.
+#[tauri::command]
+fn can_blur() -> bool {
+    let disabled = |name| std::env::var_os(name).is_some_and(|value| value != "0");
+    !disabled("WEBKIT_DISABLE_DMABUF_RENDERER") && !disabled("WEBKIT_DISABLE_COMPOSITING_MODE")
 }
 
 #[cfg(target_os = "linux")]
@@ -115,10 +274,13 @@ fn main() {
     prepare_environment();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(Player::default())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
+            adopt_old_library(&folder);
             app.manage(Library::open(&folder.join("library.db"))?);
             Ok(())
         })
@@ -134,10 +296,24 @@ fn main() {
             subscribe,
             unsubscribe,
             feed,
-            refresh_feed
+            refresh_feed,
+            channel_videos,
+            load_avatars,
+            playlists,
+            create_playlist,
+            rename_playlist,
+            delete_playlist,
+            playlist_videos,
+            playlists_with,
+            add_to_playlist,
+            remove_from_playlist,
+            complete_playlist,
+            import_library,
+            open_export_page,
+            can_blur
         ])
         .build(tauri::generate_context!())
-        .expect("HaiRohr failed to start")
+        .expect("Chompy failed to start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Player>().stop();

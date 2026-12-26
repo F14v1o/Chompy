@@ -1,4 +1,4 @@
-//! Finds the external programs HaiRohr uses to play videos.
+//! Finds the external programs Chompy uses to play videos.
 
 use std::{
     env,

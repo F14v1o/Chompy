@@ -4,7 +4,7 @@ type Props = { report: ToolReport; onCheck: () => void };
 
 export default function Setup({ report, onCheck }: Props) {
   return (
-    <section className="setup">
+    <section className="setup card">
       <h2>Something is missing</h2>
       <ul>
         {report.tools.map((tool) => (
