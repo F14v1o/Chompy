@@ -59,7 +59,10 @@ export function ChannelList({ channels, onChanged, onOpen, onImport }: ListProps
           <li key={channel.id}>
             <button type="button" className="entry" onClick={() => onOpen(channel)}>
               <Avatar channel={channel} />
-              <span className="label">{channel.name}</span>
+              <span className="label">
+                {channel.name}
+                {channel.gone && <span className="gone">No longer available</span>}
+              </span>
             </button>
             <SubscribeButton channel={channel} subscribed onChanged={onChanged} />
           </li>

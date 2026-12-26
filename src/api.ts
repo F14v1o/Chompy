@@ -14,7 +14,7 @@ export type Video = {
   published: number | null;
 };
 
-export type Channel = { id: string; name: string; avatar?: string | null };
+export type Channel = { id: string; name: string; avatar?: string | null; gone?: boolean };
 export type Playlist = { id: number; name: string; count: number; cover: string | null };
 /** How much an import added. */
 export type ImportSummary = { channels: number; playlists: number; videos: number };
@@ -53,6 +53,14 @@ export const loadAvatars = () => invoke("load_avatars");
 /** Videos that are already known, of one or all subscriptions. */
 export const loadFeed = (channel?: string) => invoke<Video[]>("feed", { channel });
 export const loadChannel = (id: string) => invoke<Video[]>("channel_videos", { id });
+
+export const rememberVideo = (video: Video) => invoke("remember_video", { video });
+export const rememberSearch = (query: string) => invoke("remember_search", { query });
+export const clearHistory = () => invoke("clear_history");
+/** The suggestions from the last refresh. */
+export const loadRecommendations = () => invoke<Video[]>("recommendations");
+/** Resolves to whether there is anything new to show. */
+export const refreshRecommendations = () => invoke<boolean>("refresh_recommendations");
 
 let runningRefresh: Promise<string[]> | null = null;
 /**

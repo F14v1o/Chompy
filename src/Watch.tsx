@@ -5,6 +5,7 @@ import {
   control,
   formatDate,
   play,
+  rememberVideo,
   setVideoBounds,
   stop,
   type Channel,
@@ -36,6 +37,8 @@ type Details = {
 
 type Props = {
   target: WatchTarget;
+  /** Whether this video may count for recommendations. */
+  remember: boolean;
   isSubscribed: (channelId: string) => boolean;
   onChannelsChanged: () => void;
   onOpenChannel: (channel: Channel) => void;
@@ -206,6 +209,22 @@ export default function Watch(props: Props) {
 
   const layout = mini ? "watch mini glass" : fullscreen ? "watch fullscreen" : "watch";
   const paused = playback.pause === true || playback["eof-reached"] === true;
+
+  const isKnown = Boolean(title);
+  useEffect(() => {
+    if (!props.remember || !ready || !title) return;
+    rememberVideo({
+      id: target.id,
+      title,
+      channel: channelName ?? null,
+      channelId: channelId ?? null,
+      duration: null,
+      live: false,
+      published: null,
+    }).catch(console.warn);
+    // Once per video, as soon as it plays and has a title.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.remember, ready, isKnown]);
 
   return (
     <main className={layout} aria-label="Video" onMouseMove={showControls}>

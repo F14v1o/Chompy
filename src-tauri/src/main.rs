@@ -9,6 +9,7 @@ mod library;
 mod link;
 mod player;
 mod playlists;
+mod recommend;
 mod tools;
 mod video_window;
 mod videos;
@@ -120,13 +121,44 @@ fn channel_videos(library: State<Library>, id: &str) -> Result<Vec<Video>, Strin
     Ok(videos)
 }
 
-/// Looks up missing channel pictures and reports each one it finds.
+/// Looks up missing channel pictures and reports each one it settles.
 #[tauri::command(async)]
 fn load_avatars(app: AppHandle, library: State<Library>) -> Result<(), String> {
     details::load_avatars(&library, || {
         let _ = app.emit("avatar-found", ());
     })
     .map_err(database_error)
+}
+
+/// Only called while recommendations are turned on.
+#[tauri::command(async)]
+fn remember_video(library: State<Library>, video: Video) -> Result<(), String> {
+    if !link::is_video_id(&video.id) {
+        return Err("This is not a valid video.".into());
+    }
+    library.remember_video(&video).map_err(database_error)
+}
+
+/// Only called while recommendations are turned on.
+#[tauri::command(async)]
+fn remember_search(library: State<Library>, query: &str) -> Result<(), String> {
+    library.remember_search(query).map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn clear_history(library: State<Library>) -> Result<(), String> {
+    library.clear_history().map_err(database_error)
+}
+
+#[tauri::command(async)]
+fn recommendations(library: State<Library>) -> Result<Vec<Video>, String> {
+    library.recommendations().map_err(database_error)
+}
+
+/// Returns whether there is anything new to show.
+#[tauri::command(async)]
+fn refresh_recommendations(library: State<Library>) -> Result<bool, String> {
+    recommend::refresh(&library).map_err(database_error)
 }
 
 fn playlist_error(error: rusqlite::Error) -> String {
@@ -302,6 +334,11 @@ fn main() {
             refresh_feed,
             channel_videos,
             load_avatars,
+            remember_video,
+            remember_search,
+            clear_history,
+            recommendations,
+            refresh_recommendations,
             playlists,
             create_playlist,
             rename_playlist,

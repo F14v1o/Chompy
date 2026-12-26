@@ -17,18 +17,31 @@ export default function WindowControls() {
     return () => void listener.then((unlisten) => unlisten());
   }, []);
 
-  const control = (label: string, icon: IconName, action: () => Promise<void>) => (
-    <button type="button" title={label} aria-label={label} onClick={() => void action()}>
-      <Icon name={icon} />
+  const control = (
+    kind: "minimize" | "maximize" | "close",
+    label: string,
+    icon: IconName,
+    action: () => Promise<void>,
+  ) => (
+    <button
+      type="button"
+      className={kind}
+      title={label}
+      aria-label={label}
+      onClick={() => void action()}
+    >
+      <span>
+        <Icon name={icon} />
+      </span>
     </button>
   );
   return (
     <div className="window-controls">
-      {control("Minimize", "minimize", () => getCurrentWindow().minimize())}
-      {control(maximized ? "Restore" : "Maximize", maximized ? "restore" : "maximize", () =>
+      {control("minimize", "Minimize", "minus", () => getCurrentWindow().minimize())}
+      {control("maximize", maximized ? "Restore" : "Maximize", maximized ? "minus" : "plus", () =>
         getCurrentWindow().toggleMaximize(),
       )}
-      {control("Close window", "exitWindow", () => getCurrentWindow().close())}
+      {control("close", "Close window", "close", () => getCurrentWindow().close())}
     </div>
   );
 }

@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { count, importLibrary, openExportPage, type ImportSummary } from "./api";
-import type { Theme } from "./settings";
+import { clearHistory, count, importLibrary, openExportPage, type ImportSummary } from "./api";
+import { ACCENTS, type Accent, type Theme } from "./settings";
 
 type Props = {
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  accent: Accent;
+  onAccent: (accent: Accent) => void;
+  recommendations: boolean;
+  onRecommendations: (on: boolean) => void;
   onImported: () => void;
   onLegal: () => void;
 };
@@ -17,11 +21,15 @@ const THEMES: [Theme, string][] = [
 
 function describe({ channels, playlists, videos }: ImportSummary): string {
   if (channels + playlists + videos === 0) return "Everything in this file was already here.";
-  return `Added ${count(channels, "channel")}, ${count(playlists, "playlist")} and ${count(videos, "playlist video")}.`;
+  const added = `Added ${count(channels, "channel")}, ${count(playlists, "playlist")} and ${count(videos, "playlist video")}.`;
+  if (channels === 0) return added;
+  return `${added} Channel pictures load slowly on purpose, so it can take a few minutes until you see them all.`;
 }
 
-export default function SettingsPage({ theme, onTheme, onImported, onLegal }: Props) {
+export default function SettingsPage(props: Props) {
+  const { theme, onTheme, onImported, onLegal } = props;
   const [importing, setImporting] = useState(false);
+  const [cleared, setCleared] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
 
   async function run(action: () => Promise<string | null>) {
@@ -96,6 +104,50 @@ export default function SettingsPage({ theme, onTheme, onImported, onLegal }: Pr
             </button>
           ))}
         </div>
+        <div className="swatches" role="group" aria-label="Accent colour">
+          {ACCENTS.map((accent) => (
+            <button
+              key={accent}
+              type="button"
+              data-accent={accent}
+              title={accent[0].toUpperCase() + accent.slice(1)}
+              aria-label={accent}
+              aria-pressed={props.accent === accent}
+              onClick={() => props.onAccent(accent)}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="switch-row">
+          <h2 id="recommendations">Recommendations</h2>
+          <button
+            type="button"
+            role="switch"
+            className="switch"
+            aria-checked={props.recommendations}
+            aria-labelledby="recommendations"
+            onClick={() => props.onRecommendations(!props.recommendations)}
+          />
+        </div>
+        <p className="muted">
+          Adds a switch to Home that shows videos related to what you watch and search from now on.
+          Your history stays on this computer.
+        </p>
+        <button
+          type="button"
+          className="quiet"
+          disabled={cleared}
+          onClick={() =>
+            void clearHistory().then(() => {
+              setCleared(true);
+              localStorage.removeItem("recommendations-refreshed");
+            })
+          }
+        >
+          {cleared ? "History cleared" : "Clear history"}
+        </button>
       </div>
 
       <button type="button" className="link" onClick={onLegal}>

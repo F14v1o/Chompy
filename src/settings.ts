@@ -2,6 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 export type Theme = "system" | "light" | "dark";
 
+/** The colours are defined in styles.css. */
+export const ACCENTS = ["blue", "red", "green", "yellow", "orange", "pink", "gray"] as const;
+export type Accent = (typeof ACCENTS)[number];
+
 /** State that survives a restart. Falls back to the default if nothing usable is stored. */
 export function useStored<T extends string | number>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(() => {

@@ -81,6 +81,7 @@ impl Export {
                     name: cell(2),
                     id,
                     avatar: None,
+                    gone: false,
                 });
             } else if link::is_video_id(&id) && starts_with_year(&cell(1)) {
                 videos.push(id);

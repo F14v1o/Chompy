@@ -11,7 +11,7 @@ use crate::videos::Video;
 const FEED_LENGTH: u32 = 200;
 
 /// Each entry upgrades the database by one version. Never change an existing one.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "
     CREATE TABLE channels (
         id TEXT PRIMARY KEY,
@@ -48,6 +48,26 @@ const MIGRATIONS: [&str; 2] = [
     ) STRICT;
     CREATE INDEX playlist_videos_by_video ON playlist_videos (video_id);
 ",
+    "
+    -- When a lookup last found that the channel does not exist any more.
+    ALTER TABLE channels ADD COLUMN gone_at INTEGER;
+    -- Only filled while recommendations are turned on.
+    CREATE TABLE history (
+        video_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        channel TEXT,
+        channel_id TEXT,
+        watched_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE searches (
+        query TEXT PRIMARY KEY,
+        searched_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE recommendations (
+        position INTEGER PRIMARY KEY,
+        video TEXT NOT NULL
+    ) STRICT;
+",
 ];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -57,6 +77,9 @@ pub struct Channel {
     /// The channel picture as a data address, once it is known.
     #[serde(default)]
     pub avatar: Option<String>,
+    /// Whether the channel was deleted or blocked.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 pub struct Library(pub(crate) Mutex<Connection>);
@@ -106,12 +129,13 @@ impl Library {
     pub fn channels(&self) -> Result<Vec<Channel>> {
         let connection = self.0.lock().unwrap();
         let mut statement = connection
-            .prepare("SELECT id, name, avatar FROM channels ORDER BY name COLLATE NOCASE")?;
+            .prepare("SELECT id, name, avatar, gone_at IS NOT NULL FROM channels ORDER BY name COLLATE NOCASE")?;
         let rows = statement.query_map([], |row| {
             Ok(Channel {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 avatar: row.get(2)?,
+                gone: row.get(3)?,
             })
         })?;
         rows.collect()
@@ -119,10 +143,31 @@ impl Library {
 
     pub fn set_avatar(&self, channel_id: &str, avatar: &str) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "UPDATE channels SET avatar = ?2 WHERE id = ?1",
+            "UPDATE channels SET avatar = ?2, gone_at = NULL WHERE id = ?1",
             [channel_id, avatar],
         )?;
         Ok(())
+    }
+
+    pub fn mark_gone(&self, channel_id: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE channels SET gone_at = unixepoch() WHERE id = ?1",
+            [channel_id],
+        )?;
+        Ok(())
+    }
+
+    /// Channels without a stored picture. Missing ones are looked up again after a week.
+    pub fn without_avatar(&self) -> Result<Vec<String>> {
+        let connection = self.0.lock().unwrap();
+        let mut statement = connection.prepare(
+            "SELECT id FROM channels
+             WHERE coalesce(avatar, '') NOT LIKE 'data:%'
+                 AND coalesce(gone_at, 0) < unixepoch() - 7 * 86400
+             ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect()
     }
 
     /// Adds new videos and updates known ones. Rough dates never replace known ones.
@@ -204,6 +249,7 @@ mod tests {
                     id: id.into(),
                     name: name.into(),
                     avatar: None,
+                    gone: false,
                 })
                 .unwrap();
         }
@@ -270,5 +316,9 @@ mod tests {
         let library = Library::prepare(old).unwrap();
         assert_eq!(library.channels().unwrap()[0].avatar, None);
         assert!(library.playlists().unwrap().is_empty());
+        assert_eq!(library.without_avatar().unwrap(), ["UCa"]);
+        library.mark_gone("UCa").unwrap();
+        assert!(library.without_avatar().unwrap().is_empty());
+        assert!(library.channels().unwrap()[0].gone);
     }
 }

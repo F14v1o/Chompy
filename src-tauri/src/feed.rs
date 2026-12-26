@@ -23,7 +23,7 @@ use crate::{
     videos::{self, Video},
 };
 
-const FEED_WORKERS: usize = 8;
+const FEED_WORKERS: usize = 4;
 /// yt-dlp needs far more memory and time per channel than a feed.
 const YT_DLP_WORKERS: usize = 3;
 const CHANNEL_VIDEOS: u32 = 15;
@@ -68,7 +68,9 @@ pub fn refresh(
         finish();
         library.store(&channel.id, &videos?, false).ok()
     });
-    Ok(failed.into_iter().map(|channel| channel.name).collect())
+    // Deleted channels are marked in the list. Naming them every time helps nobody.
+    let failed = failed.into_iter().filter(|channel| !channel.gone);
+    Ok(failed.map(|channel| channel.name).collect())
 }
 
 /// Runs `work` for all items in parallel and returns those where it failed.
@@ -188,6 +190,7 @@ mod tests {
             id: n.to_string(),
             name: String::new(),
             avatar: None,
+            gone: false,
         });
         let failed = for_each(channels.collect(), 4, |c| (c.id != "7").then_some(()));
         assert_eq!(failed.len(), 1);

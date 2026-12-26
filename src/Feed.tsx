@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   feedIsOutdated,
@@ -12,12 +12,13 @@ import Videos from "./Videos";
 
 type Props = {
   channels: Channel[];
+  heading: ReactNode;
   onOpen: (video: Video) => void;
   onSave: (video: Video) => void;
 };
 
-/** The start page: new videos of all subscriptions. */
-export default function Feed({ channels, onOpen, onSave }: Props) {
+/** New videos of all subscriptions. */
+export default function Feed({ channels, heading, onOpen, onSave }: Props) {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -55,7 +56,7 @@ export default function Feed({ channels, onOpen, onSave }: Props) {
   return (
     <section>
       <div className="toolbar">
-        <h1>Home</h1>
+        {heading}
         <span className="muted" aria-live="polite">
           {refreshing && (progress ? `Checking ${progress.done} of ${progress.total}` : "Checking…")}
         </span>

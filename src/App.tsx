@@ -5,6 +5,7 @@ import {
   checkTools,
   listChannels,
   loadAvatars,
+  rememberSearch,
   searchVideos,
   videoId,
   type Channel,
@@ -17,8 +18,9 @@ import Feed from "./Feed";
 import Icon from "./Icons";
 import Legal from "./Legal";
 import { PlaylistList, PlaylistPage } from "./Playlists";
+import Recommended from "./Recommended";
 import { SaveDialog } from "./Save";
-import { useMediaQuery, useStored, type Theme } from "./settings";
+import { useMediaQuery, useStored, type Accent, type Theme } from "./settings";
 import SettingsPage from "./SettingsPage";
 import Setup from "./Setup";
 import Sidebar from "./Sidebar";
@@ -53,6 +55,11 @@ export default function App() {
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [theme, setTheme] = useStored<Theme>("theme", "system");
+
+  const [accent, setAccent] = useStored<Accent>("accent", "blue");
+  const [recommendations, setRecommendations] = useStored<"on" | "off">("recommendations", "off");
+  /** Home always starts with the subscriptions. */
+  const [recommended, setRecommended] = useState(false);
 
   // Wide windows make room for the sidebar. In narrow ones it covers the page.
   const narrow = useMediaQuery("(max-width: 860px)");
@@ -96,7 +103,8 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    document.documentElement.dataset.accent = accent;
+  }, [theme, accent]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -150,6 +158,7 @@ export default function App() {
         watch({ id });
         return;
       }
+      if (recommendations === "on") rememberSearch(text).catch(console.warn);
       const videos = await searchVideos(text);
       if (current === latestSearch.current) setSearch({ state: "done", videos });
     } catch (error) {
@@ -171,13 +180,31 @@ export default function App() {
 
   const isSubscribed = (id: string) => channels.some((channel) => channel.id === id);
 
+  const homeHeading =
+    recommendations === "on" ? (
+      <div className="segments" role="group" aria-label="Videos on Home">
+        <button type="button" aria-pressed={!recommended} onClick={() => setRecommended(false)}>
+          Subscriptions
+        </button>
+        <button type="button" aria-pressed={recommended} onClick={() => setRecommended(true)}>
+          Recommended
+        </button>
+      </div>
+    ) : (
+      <h1>Home</h1>
+    );
+
   const content = () => {
     switch (page.name) {
       case "home":
+        if (recommendations === "on" && recommended) {
+          return <Recommended heading={homeHeading} onOpen={watch} onSave={setSaving} />;
+        }
         return channels.length > 0 ? (
-          <Feed channels={channels} onOpen={watch} onSave={setSaving} />
+          <Feed channels={channels} heading={homeHeading} onOpen={watch} onSave={setSaving} />
         ) : (
           <section className="welcome">
+            {recommendations === "on" && homeHeading}
             <span className="logo" aria-hidden="true" />
             <h1>Your videos, nothing else</h1>
             <p className="muted">
@@ -239,6 +266,10 @@ export default function App() {
           <SettingsPage
             theme={theme}
             onTheme={setTheme}
+            accent={accent}
+            onAccent={setAccent}
+            recommendations={recommendations === "on"}
+            onRecommendations={(on) => setRecommendations(on ? "on" : "off")}
             onImported={refreshChannels}
             onLegal={() => navigate({ name: "legal" })}
           />
@@ -260,6 +291,7 @@ export default function App() {
         <Watch
           key={watching.target.id}
           target={watching.target}
+          remember={recommendations === "on"}
           isSubscribed={isSubscribed}
           onChannelsChanged={refreshChannels}
           mini={mini}

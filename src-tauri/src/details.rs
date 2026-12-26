@@ -6,55 +6,75 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use ureq::Agent;
 
-use crate::{
-    feed,
-    library::{Channel, Library},
-    tools, videos,
-};
+use crate::{feed, library::Library, tools, videos};
 
-const AVATAR_WORKERS: usize = 2;
+const AVATAR_PAUSE: Duration = Duration::from_millis(1200);
 const MAX_AVATAR_SIZE: u64 = 200_000;
 const TITLE_WORKERS: usize = 6;
 /// Small enough that titles appear in steps while a long playlist loads.
 const TITLES_AT_ONCE: u32 = 24;
 
 /// Looks up missing channel pictures and keeps small copies in the library.
-/// `found` runs after each one.
-pub fn load_avatars(library: &Library, found: impl Fn() + Sync) -> rusqlite::Result<()> {
-    let mut missing = library.channels()?;
-    missing.retain(|channel| !channel.avatar.as_deref().is_some_and(is_stored));
+/// `changed` runs after each one that was settled.
+///
+/// Nobody waits for the pictures, so this goes slowly, one channel after the
+/// other. Many quick requests could get this computer blocked for a while.
+pub fn load_avatars(library: &Library, changed: impl Fn()) -> rusqlite::Result<()> {
     let agent = feed::agent();
-    let store = |channel: &Channel, address: Option<String>| {
-        let picture = download(&agent, &address?)?;
-        library.set_avatar(&channel.id, &picture).ok()?;
-        found();
-        Some(())
-    };
+    let mut failed = Vec::new();
+    for channel_id in library.without_avatar()? {
+        match find_picture(&agent, &channel_id) {
+            Lookup::Found(picture) => library.set_avatar(&channel_id, &picture)?,
+            Lookup::Gone => library.mark_gone(&channel_id)?,
+            Lookup::Failed => {
+                failed.push(channel_id);
+                continue;
+            }
+        }
+        changed();
+        thread::sleep(AVATAR_PAUSE);
+    }
 
-    // Many quick requests can get refused, so the second attempt waits and
-    // leaves the lookup to yt-dlp, which is slower but knows more ways.
-    let mut missing = feed::for_each(missing, AVATAR_WORKERS, |channel| {
-        store(channel, avatar(&agent, &channel.id))
-    });
-    let Some(tools) = tools::locate().filter(|_| !missing.is_empty()) else {
+    // yt-dlp is slower but knows more ways to get at a channel.
+    let Some(tools) = tools::locate() else {
         return Ok(());
     };
-    thread::sleep(Duration::from_secs(2));
-    missing = feed::for_each(missing, AVATAR_WORKERS, |channel| {
-        store(channel, videos::channel_avatar(&tools, &channel.id))
-    });
-    if !missing.is_empty() {
-        eprintln!("No picture found for {} channels", missing.len());
+    for channel_id in failed {
+        thread::sleep(AVATAR_PAUSE * 2);
+        let address = videos::channel_avatar(&tools, &channel_id);
+        if let Some(picture) = address.and_then(|address| download(&agent, &address)) {
+            library.set_avatar(&channel_id, &picture)?;
+            changed();
+        }
     }
     Ok(())
 }
 
-fn is_stored(avatar: &str) -> bool {
-    avatar.starts_with("data:")
+enum Lookup {
+    Found(String),
+    /// The channel does not exist any more.
+    Gone,
+    Failed,
 }
 
-fn avatar(agent: &Agent, channel_id: &str) -> Option<String> {
-    let page = agent
+fn find_picture(agent: &Agent, channel_id: &str) -> Lookup {
+    let Some(page) = channel_page(agent, channel_id) else {
+        return Lookup::Failed;
+    };
+    match find_avatar(&page).and_then(|address| download(agent, &address)) {
+        Some(picture) => Lookup::Found(picture),
+        None if is_gone(&page) => Lookup::Gone,
+        None => Lookup::Failed,
+    }
+}
+
+/// Pages of deleted and blocked channels consist of an error message.
+fn is_gone(page: &str) -> bool {
+    page.contains(r#""alertRenderer":{"type":"ERROR""#)
+}
+
+fn channel_page(agent: &Agent, channel_id: &str) -> Option<String> {
+    agent
         .get(format!("https://www.youtube.com/channel/{channel_id}"))
         // Declines optional cookies. Otherwise a consent page appears in Europe.
         .header("Cookie", "SOCS=CAI")
@@ -62,8 +82,7 @@ fn avatar(agent: &Agent, channel_id: &str) -> Option<String> {
         .ok()?
         .body_mut()
         .read_to_string()
-        .ok()?;
-    find_avatar(&page)
+        .ok()
 }
 
 /// Reads the preview picture of a channel page.
@@ -148,5 +167,6 @@ mod tests {
         );
         assert_eq!(small_version("https://example.com/a.png"), None);
         assert_eq!(find_avatar("<html>"), None);
+        assert!(!is_gone(page));
     }
 }
