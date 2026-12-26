@@ -1,4 +1,4 @@
-// Verhindert unter Windows ein zusätzliches Konsolenfenster.
+// Prevents an extra console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod link;
@@ -28,7 +28,7 @@ fn stop(app: AppHandle) {
 }
 
 fn main() {
-    // Mit NVIDIA-Treibern bleibt das Fenster unter Linux sonst oft leer:
+    // With NVIDIA drivers on Linux the window often stays blank otherwise:
     // https://v2.tauri.app/develop/debug/linux-graphics/
     #[cfg(target_os = "linux")]
     if std::path::Path::new("/proc/driver/nvidia").exists()
@@ -41,7 +41,7 @@ fn main() {
         .manage(Player::default())
         .invoke_handler(tauri::generate_handler![check_tools, play, stop])
         .build(tauri::generate_context!())
-        .expect("HaiRohr konnte nicht starten")
+        .expect("HaiRohr failed to start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Player>().stop();

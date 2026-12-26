@@ -1,4 +1,4 @@
-name: Pakete bauen
+name: Build packages
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - name: Linux
-            # Älteste unterstützte Version: So laufen die Pakete auch auf älteren Distributionen.
+            # Oldest supported release, so the packages also run on older distributions.
             os: ubuntu-22.04
           - name: Windows
             os: windows-latest
@@ -36,7 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Linux-Bibliotheken installieren
+      - name: Install Linux libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update

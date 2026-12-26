@@ -1,4 +1,4 @@
-//! Findet die externen Programme, mit denen HaiRohr Videos abspielt.
+//! Finds the external programs HaiRohr uses to play videos.
 
 use std::{
     env,
@@ -9,14 +9,13 @@ use std::{
 
 use serde::Serialize;
 
-/// JavaScript-Laufzeiten in der Reihenfolge, in der sie bevorzugt werden:
-/// Programmname, Name für yt-dlp.
+/// JavaScript runtimes in order of preference: program name, name for yt-dlp.
 const JS_RUNTIMES: [(&str, &str); 3] = [("deno", "deno"), ("qjs", "quickjs"), ("node", "node")];
 
 pub struct Tools {
     pub mpv: PathBuf,
     pub yt_dlp: PathBuf,
-    /// Name der Laufzeit, wie yt-dlp ihn erwartet.
+    /// Runtime name as yt-dlp expects it.
     pub js_runtime: &'static str,
 }
 
@@ -36,9 +35,9 @@ pub struct ToolReport {
     install_hint: &'static str,
 }
 
-/// Übliche Ordner im Home-Verzeichnis, dann PATH. Aus dem Startmenü gestartete
-/// Programme sehen die Home-Ordner oft nicht. Sie stehen vorne, weil ein selbst
-/// installiertes yt-dlp meist neuer ist als das aus den Paketquellen.
+/// Common folders in the home directory, then PATH. Programs launched from the
+/// start menu often do not see the home folders. They come first because a
+/// self-installed yt-dlp is usually newer than the distribution package.
 pub fn search_path() -> OsString {
     let current = env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -76,10 +75,10 @@ pub fn locate() -> Option<Tools> {
     })
 }
 
-/// Startet ein Programm mit sauberer Umgebung.
+/// Builds a command with a clean environment.
 ///
-/// In einem AppImage zeigen Variablen wie LD_LIBRARY_PATH auf mitgelieferte
-/// Bibliotheken. Damit würden mpv und yt-dlp des Systems abstürzen.
+/// Inside an AppImage, variables like LD_LIBRARY_PATH point to bundled
+/// libraries, which would crash the system's mpv and yt-dlp.
 pub fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
 
@@ -115,7 +114,7 @@ fn version(program: &Path) -> Option<String> {
     first_version(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Das erste Wort, das wie eine Versionsnummer aussieht.
+/// The first word that looks like a version number.
 fn first_version(text: &str) -> Option<String> {
     text.split_whitespace()
         .map(|word| word.trim_start_matches('v'))
@@ -135,9 +134,9 @@ pub fn report() -> ToolReport {
         None => (None, "deno"),
     };
     let tools = vec![
-        tool("mpv", "spielt das Video ab", find("mpv")),
-        tool("yt-dlp", "findet den Videostream", find("yt-dlp")),
-        tool(js_name, "wird von yt-dlp gebraucht", js_path),
+        tool("mpv", "plays the video", find("mpv")),
+        tool("yt-dlp", "finds the video stream", find("yt-dlp")),
+        tool(js_name, "needed by yt-dlp", js_path),
     ];
     ToolReport {
         ready: tools.iter().all(|tool| tool.found),
@@ -173,10 +172,10 @@ fn linux_hint(os_release: &str) -> &'static str {
     } else if ids.contains(&"fedora") {
         "sudo dnf install mpv nodejs pipx\npipx install \"yt-dlp[default]\""
     } else if ids.contains(&"debian") {
-        // yt-dlp aus den Paketquellen ist hier meist zu alt.
+        // The packaged yt-dlp is usually too old here.
         "sudo apt install mpv pipx curl unzip\npipx install \"yt-dlp[default]\"\ncurl -fsSL https://deno.land/install.sh | sh"
     } else {
-        "mpv, yt-dlp und deno über die Paketverwaltung installieren"
+        "Install mpv, yt-dlp and deno with your package manager"
     }
 }
 
@@ -195,7 +194,7 @@ mod tests {
             first_version("deno 2.6.6 (stable)").as_deref(),
             Some("2.6.6")
         );
-        assert_eq!(first_version("nichts"), None);
+        assert_eq!(first_version("nothing"), None);
     }
 
     #[test]
@@ -204,6 +203,6 @@ mod tests {
         assert!(linux_hint("ID=fedora\n").contains("dnf"));
         assert!(linux_hint("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n").contains("apt"));
         assert!(linux_hint("ID=debian\n").contains("apt"));
-        assert!(linux_hint("ID=void\n").contains("Paketverwaltung"));
+        assert!(linux_hint("ID=void\n").contains("package manager"));
     }
 }

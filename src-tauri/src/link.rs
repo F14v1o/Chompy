@@ -1,11 +1,11 @@
-//! Prüft eingegebene Links und reduziert sie auf die Video-ID.
+//! Validates pasted links and reduces them to the video ID.
 
 use url::Url;
 
-/// Liest die Video-ID aus einem Link. Nur die ID wird weitergereicht, nie die
-/// Eingabe selbst: So kann ein Link keine Optionen in mpv oder yt-dlp einschleusen.
+/// Extracts the video ID from a link. Only the ID is passed on, never the raw
+/// input, so a link cannot smuggle options into mpv or yt-dlp.
 pub fn video_id(input: &str) -> Result<String, &'static str> {
-    const UNKNOWN: &str = "Dieser Link führt zu keinem Video.";
+    const UNKNOWN: &str = "This link does not lead to a video.";
 
     let input = input.trim();
     let url = Url::parse(input)
@@ -22,7 +22,7 @@ pub fn video_id(input: &str) -> Result<String, &'static str> {
     let id = match host {
         "youtu.be" => first.to_owned(),
         "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => match first {
-            "shorts" => return Err("Shorts spielt HaiRohr nicht ab."),
+            "shorts" => return Err("HaiRohr does not play Shorts."),
             "watch" => url
                 .query_pairs()
                 .find(|(key, _)| key == "v")
@@ -75,14 +75,14 @@ mod tests {
     fn rejects_everything_else() {
         for link in [
             "",
-            "hallo",
+            "hello",
             "--script=evil.lua",
             "file:///etc/passwd",
             "https://example.com/watch?v=abc_DEF-123",
             "https://youtube.com.example.com/watch?v=abc_DEF-123",
-            "https://www.youtube.com/watch?v=zu-kurz",
+            "https://www.youtube.com/watch?v=short",
             "https://www.youtube.com/watch?v=abc%20DEF123",
-            "https://www.youtube.com/@kanal",
+            "https://www.youtube.com/@channel",
         ] {
             assert!(video_id(link).is_err(), "{link}");
         }

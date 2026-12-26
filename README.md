@@ -1,47 +1,47 @@
 # HaiRohr
 
-Schlanker, ruhiger Videoplayer für Windows und Linux. Ohne Konto, ohne Werbung, ohne Shorts.
+Lightweight, distraction-free video player for Windows and Linux. No account, no ads, no Shorts.
 
-Stand: Etappe 1, der Player-Test. Man fügt einen Videolink ein, das Video läuft in einem eigenen Fenster.
+Status: stage 1, the player test. Paste a video link and the video plays in its own window.
 
-## Voraussetzungen
+## Requirements
 
-HaiRohr nutzt drei Programme, die installiert sein müssen: `mpv`, `yt-dlp` und eine JavaScript-Laufzeit (`deno`, `quickjs` oder `node`). Fehlt etwas, zeigt die App den passenden Installationsbefehl.
+HaiRohr relies on three programs that must be installed: `mpv`, `yt-dlp` and a JavaScript runtime (`deno`, `quickjs` or `node`). If something is missing, the app shows the matching install command.
 
-| System | Befehl |
+| System | Command |
 | --- | --- |
 | Arch | `sudo pacman -S mpv yt-dlp yt-dlp-ejs deno` |
 | Windows | `winget install yt-dlp.yt-dlp DenoLand.Deno shinchiro.mpv` |
 
-## Aus dem Quellcode starten
+## Run from source
 
-Zusätzlich nötig: Rust, Node.js ab Version 22.12 und die [Tauri-Voraussetzungen](https://v2.tauri.app/start/prerequisites/). Unter Arch:
+You also need Rust, Node.js 22.12 or later and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). On Arch:
 
 ```sh
 sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg rust nodejs npm
 ```
 
-Dann:
+Then:
 
 ```sh
 npm install
 npm run tauri dev
 ```
 
-Tests: `cargo test` im Ordner `src-tauri`.
+Tests: run `cargo test` in `src-tauri`.
 
-## Aufbau
+## Structure
 
-| Datei | Aufgabe |
+| File | Purpose |
 | --- | --- |
-| `src/App.tsx` | Oberfläche |
-| `src/Legal.tsx` | Seite «Rechtliches» |
-| `src-tauri/src/link.rs` | prüft Links und liest die Video-ID |
-| `src-tauri/src/tools.rs` | findet mpv, yt-dlp und die JavaScript-Laufzeit |
-| `src-tauri/src/player.rs` | startet mpv und meldet den Zustand |
+| `src/App.tsx` | Interface |
+| `src/Legal.tsx` | Legal page |
+| `src-tauri/src/link.rs` | Validates links and extracts the video ID |
+| `src-tauri/src/tools.rs` | Finds mpv, yt-dlp and the JavaScript runtime |
+| `src-tauri/src/player.rs` | Runs mpv and reports its state |
 
-Die fertigen Pakete baut GitHub Actions bei jedem Push auf `main`. Sie liegen beim jeweiligen Lauf unter «Artifacts».
+GitHub Actions builds the packages on every push to `main`. They are listed under "Artifacts" of each run.
 
-## Rechtliches
+## Legal
 
-HaiRohr ist ein unabhängiges, inoffizielles Projekt. Es ist nicht mit Google LLC oder YouTube verbunden und wird von ihnen weder unterstützt noch geprüft. YouTube ist eine Marke von Google LLC. Die App speichert und verbreitet selbst keine Videos. Alle Inhalte gehören ihren jeweiligen Rechteinhabern. Nutzer sind selbst dafür verantwortlich, geltendes Recht und die Bedingungen der Dienste einzuhalten. Die Software wird ohne Gewähr bereitgestellt.
+HaiRohr is an independent, unofficial project. It is not affiliated with, endorsed by or reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC. The app does not store or distribute any videos itself. All content belongs to its respective rights holders. Users are responsible for complying with applicable law and the terms of the services they use. The software is provided without warranty of any kind.

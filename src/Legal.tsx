@@ -2,20 +2,19 @@ export default function Legal({ onBack }: { onBack: () => void }) {
   return (
     <main>
       <button type="button" className="link" onClick={onBack}>
-        Zurück
+        Back
       </button>
-      <h1>Rechtliches</h1>
+      <h1>Legal</h1>
       <p>
-        HaiRohr ist ein unabhängiges, inoffizielles Projekt. Es ist nicht mit Google LLC oder YouTube
-        verbunden und wird von ihnen weder unterstützt noch geprüft. YouTube ist eine Marke von Google
-        LLC.
+        HaiRohr is an independent, unofficial project. It is not affiliated with, endorsed by or
+        reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC.
       </p>
       <p>
-        Die App speichert und verbreitet selbst keine Videos. Alle Inhalte gehören ihren jeweiligen
-        Rechteinhabern. Nutzer sind selbst dafür verantwortlich, geltendes Recht und die Bedingungen
-        der Dienste einzuhalten.
+        The app does not store or distribute any videos itself. All content belongs to its respective
+        rights holders. Users are responsible for complying with applicable law and the terms of the
+        services they use.
       </p>
-      <p>Die Software wird ohne Gewähr bereitgestellt.</p>
+      <p>The software is provided without warranty of any kind.</p>
     </main>
   );
 }

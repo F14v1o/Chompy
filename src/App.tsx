@@ -6,7 +6,7 @@ import Legal from "./Legal";
 type Tool = { name: string; purpose: string; found: boolean; version: string | null };
 type ToolReport = { tools: Tool[]; ready: boolean; installHint: string };
 
-/** Entspricht `PlayerStatus` in src-tauri/src/player.rs */
+/** Mirrors `PlayerStatus` in src-tauri/src/player.rs */
 type PlayerStatus =
   | { state: "idle" }
   | { state: "loading" }
@@ -45,7 +45,7 @@ export default function App() {
       <h1>HaiRohr</h1>
 
       <form onSubmit={play}>
-        <label htmlFor="link">Videolink</label>
+        <label htmlFor="link">Video link</label>
         <div className="row">
           <input
             id="link"
@@ -56,13 +56,13 @@ export default function App() {
             spellCheck={false}
           />
           <button type="submit" disabled={!link.trim() || !report?.ready}>
-            Abspielen
+            Play
           </button>
         </div>
       </form>
 
       <section className="status" aria-live="polite">
-        {status.state === "loading" && <p>Video wird geladen …</p>}
+        {status.state === "loading" && <p>Loading video…</p>}
         {status.state === "playing" && (
           <p>
             <strong>{status.title}</strong>
@@ -72,14 +72,14 @@ export default function App() {
         {status.state === "error" && <p className="error">{status.message}</p>}
         {active && (
           <button type="button" className="quiet" onClick={() => void invoke("stop")}>
-            Stoppen
+            Stop
           </button>
         )}
       </section>
 
       {report && !report.ready && (
         <section className="setup">
-          <h2>Es fehlt noch etwas</h2>
+          <h2>Something is missing</h2>
           <ul>
             {report.tools.map((tool) => (
               <li key={tool.name}>
@@ -87,15 +87,15 @@ export default function App() {
                   {tool.name} <span className="muted">{tool.purpose}</span>
                 </span>
                 <span className={tool.found ? "muted" : "error"}>
-                  {tool.found ? "vorhanden" : "fehlt"}
+                  {tool.found ? "installed" : "missing"}
                 </span>
               </li>
             ))}
           </ul>
-          <p>Im Terminal ausführen:</p>
+          <p>Run this in a terminal:</p>
           <pre>{report.installHint}</pre>
           <button type="button" className="quiet" onClick={() => void checkTools()}>
-            Erneut prüfen
+            Check again
           </button>
         </section>
       )}
@@ -105,7 +105,7 @@ export default function App() {
           <span>{report.tools.map((tool) => `${tool.name} ${tool.version ?? ""}`.trim()).join(", ")}</span>
         )}
         <button type="button" className="link" onClick={() => setView("legal")}>
-          Rechtliches
+          Legal
         </button>
       </footer>
     </main>

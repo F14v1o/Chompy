@@ -1,7 +1,7 @@
 [package]
 name = "hairohr"
 version = "0.1.0"
-description = "Schlanker, ruhiger Videoplayer"
+description = "Lightweight, distraction-free video player"
 authors = ["F14v1o"]
 edition = "2021"
 

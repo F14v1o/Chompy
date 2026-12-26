@@ -1,4 +1,4 @@
-//! Startet mpv in einem eigenen Fenster und meldet den Zustand an die Oberfläche.
+//! Runs mpv in its own window and reports its state to the interface.
 
 use std::{
     io::{BufRead, BufReader, Read},
@@ -29,7 +29,7 @@ pub struct Player(Mutex<Session>);
 
 #[derive(Default)]
 struct Session {
-    /// Zählt jeden Start. Meldungen eines schon ersetzten Players werden so ignoriert.
+    /// Counts every start, so messages from a replaced player are ignored.
     id: u64,
     child: Option<Child>,
 }
@@ -47,8 +47,8 @@ impl Player {
 
 fn mpv_args(tools: &Tools, video_id: &str) -> Vec<String> {
     vec![
-        // Eigene mpv- und yt-dlp-Einstellungen bleiben aussen vor. Dort könnten
-        // Browser-Cookies eingetragen sein, die ein Konto mit HaiRohr verknüpfen.
+        // Ignore the user's own mpv and yt-dlp settings. They could contain
+        // browser cookies that would link an account to HaiRohr.
         "--no-config".into(),
         "--ytdl-raw-options-append=ignore-config=".into(),
         format!("--ytdl-raw-options-append=js-runtimes={}", tools.js_runtime),
@@ -75,7 +75,7 @@ fn parse_playing(line: &str) -> Option<PlayerStatus> {
     })
 }
 
-/// Kürzt "[ytdl_hook] ERROR: [youtube] abc: Video unavailable" auf den lesbaren Teil.
+/// Shortens "[ytdl_hook] ERROR: [youtube] abc: Video unavailable" to the readable part.
 fn parse_error(line: &str) -> Option<String> {
     let (_, message) = line.split_once("ERROR: ")?;
     let message = match message
@@ -92,19 +92,19 @@ pub fn play(app: &AppHandle, video_id: &str) -> Result<(), String> {
     let player = app.state::<Player>();
     player.stop();
 
-    let tools = tools::locate().ok_or("Es fehlt noch ein Programm zum Abspielen.")?;
+    let tools = tools::locate().ok_or("A program needed for playback is missing.")?;
     let mut child = tools::command(&tools.mpv)
         .args(mpv_args(&tools, video_id))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("mpv startet nicht: {error}"))?;
+        .map_err(|error| format!("mpv could not start: {error}"))?;
 
     let lines = read_lines(child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let id = {
         let mut session = player.0.lock().unwrap();
-        // Zwei schnelle Klicks: Der spätere Start ersetzt den früheren.
+        // Two quick clicks: the later start replaces the earlier one.
         if let Some(mut previous) = session.child.replace(child) {
             let _ = previous.kill();
             let _ = previous.wait();
@@ -144,7 +144,7 @@ fn read_lines(
     receiver
 }
 
-/// Läuft, bis mpv sich beendet, und meldet Start, Fehler und Ende.
+/// Runs until mpv exits and reports start, errors and end.
 fn watch(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
     let player = app.state::<Player>();
     let mut started = false;
@@ -176,9 +176,9 @@ fn watch(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
         PlayerStatus::Idle
     } else {
         let fallback = if started {
-            "Die Wiedergabe wurde unerwartet beendet."
+            "Playback stopped unexpectedly."
         } else {
-            "Das Video liess sich nicht laden."
+            "The video could not be loaded."
         };
         PlayerStatus::Error {
             message: last_error.map_or(fallback.into(), |detail| format!("{fallback} {detail}")),
@@ -193,12 +193,12 @@ mod tests {
 
     #[test]
     fn reads_playing_line() {
-        match parse_playing("HAIROHR_PLAYING 1080 Ein Titel: Teil 2\n") {
+        match parse_playing("HAIROHR_PLAYING 1080 A title: part 2\n") {
             Some(PlayerStatus::Playing { title, height }) => {
-                assert_eq!(title, "Ein Titel: Teil 2");
+                assert_eq!(title, "A title: part 2");
                 assert_eq!(height, Some(1080));
             }
-            _ => panic!("nicht erkannt"),
+            _ => panic!("not recognised"),
         }
     }
 
@@ -207,9 +207,9 @@ mod tests {
         let line = "[ytdl_hook] ERROR: [youtube] abc_DEF-123: Video unavailable\n";
         assert_eq!(parse_error(line).as_deref(), Some("Video unavailable"));
         assert_eq!(
-            parse_error("ERROR: Kein Netz").as_deref(),
-            Some("Kein Netz")
+            parse_error("ERROR: No network").as_deref(),
+            Some("No network")
         );
-        assert_eq!(parse_error("alles gut"), None);
+        assert_eq!(parse_error("all good"), None);
     }
 }
