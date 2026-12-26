@@ -39,7 +39,15 @@ pub fn of_channel(
     limit: u32,
 ) -> Result<Vec<Video>, Option<String>> {
     let target = format!("https://www.youtube.com/channel/{channel_id}/videos");
-    list(tools, &target, limit)
+    list(tools, &target, limit).or_else(|error| match error {
+        Some(error) if has_no_videos(&error) => Ok(Vec::new()),
+        error => Err(error),
+    })
+}
+
+/// Channels that are empty or only publish Shorts have no "videos" tab.
+fn has_no_videos(error: &str) -> bool {
+    error.contains("does not have a videos tab")
 }
 
 /// The address of a channel's picture.
