@@ -58,9 +58,15 @@ export default function Feed({ channels, heading, onOpen, onSave }: Props) {
       <div className="toolbar">
         {heading}
         <span className="muted" aria-live="polite">
-          {refreshing && (progress ? `Checking ${progress.done} of ${progress.total}` : "Checking…")}
+          {refreshing &&
+            (progress ? `Checking ${progress.done} of ${progress.total}` : "Checking…")}
         </span>
-        <button type="button" className="quiet" disabled={refreshing} onClick={() => void refresh()}>
+        <button
+          type="button"
+          className="quiet"
+          disabled={refreshing}
+          onClick={() => void refresh()}
+        >
           Refresh
         </button>
       </div>

@@ -9,8 +9,10 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+argon2 = "0.6.0"
 base64 = "0.23.1"
 csv = "1.4.0"
+iroh = { version = "1.7", default-features = false, features = ["tls-ring", "portmapper"] }
 roxmltree = "0.20"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -19,6 +21,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 time = { version = "0.3", features = ["parsing"] }
+trash = "5.4.2"
 ureq = "3"
 url = "2"
 which = "8"
@@ -31,6 +34,9 @@ x11rb = "0.13"
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"
 
 [profile.release]
 codegen-units = 1

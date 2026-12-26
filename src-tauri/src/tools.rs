@@ -17,6 +17,8 @@ pub struct Tools {
     pub yt_dlp: PathBuf,
     /// Runtime name as yt-dlp expects it.
     pub js_runtime: &'static str,
+    /// Only needed to download videos in good quality.
+    pub ffmpeg: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -72,6 +74,7 @@ pub fn locate() -> Option<Tools> {
         mpv: find("mpv")?,
         yt_dlp: find("yt-dlp")?,
         js_runtime: find_js_runtime()?.1,
+        ffmpeg: find("ffmpeg"),
     })
 }
 

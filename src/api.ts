@@ -14,6 +14,16 @@ export type Video = {
   published: number | null;
 };
 
+/** A video in the folder of the app. Its ID is empty unless it was downloaded. */
+export type LocalVideo = Video & { file: string; picture: string | null; size: number };
+
+/** Mirrors `Download` in src-tauri/src/downloads.rs */
+export type Download = { video: Video } & (
+  | { state: "waiting" }
+  | { state: "running"; percent: number }
+  | { state: "failed"; message: string }
+);
+
 export type Channel = { id: string; name: string; avatar?: string | null; gone?: boolean };
 export type Playlist = { id: number; name: string; count: number; cover: string | null };
 /** How much an import added. */
@@ -62,6 +72,17 @@ export const loadRecommendations = () => invoke<Video[]>("recommendations");
 /** Resolves to whether there is anything new to show. */
 export const refreshRecommendations = () => invoke<boolean>("refresh_recommendations");
 
+export const listDownloads = () => invoke<Download[]>("downloads");
+export const download = (video: Video, maxHeight: number) =>
+  invoke("download", { video, maxHeight });
+export const cancelDownload = (id: string) => invoke("cancel_download", { id });
+export const listLocalVideos = () => invoke<LocalVideo[]>("local_videos");
+export const makePreviews = () => invoke("make_previews");
+/** Resolves to whether any files were chosen. */
+export const addFiles = () => invoke<boolean>("add_files");
+export const removeFile = (file: string) => invoke("remove_file", { file });
+export const openFolder = () => invoke("open_folder");
+
 let runningRefresh: Promise<string[]> | null = null;
 /**
  * Resolves to the names of channels that could not be checked.
@@ -101,9 +122,12 @@ export const openExportPage = () => invoke("open_export_page");
 /** Resolves to null if the user picked no file. */
 export const importLibrary = () => invoke<ImportSummary | null>("import_library");
 
-export const play = (id: string, options: PlayOptions) => invoke("play", { id, options });
+/** Resolves to whether the video is stored on this computer. */
+export const play = ({ id, file }: { id: string; file?: string }, options: PlayOptions) =>
+  invoke<boolean>("play", { id, file, options });
 export const stop = () => invoke("stop");
-export const control = (control: Control) => void invoke("control", { control }).catch(console.warn);
+export const control = (control: Control) =>
+  void invoke("control", { control }).catch(console.warn);
 export const setVideoBounds = (bounds: Bounds) => invoke("set_video_bounds", { bounds });
 
 export function formatTime(seconds: number): string {
@@ -116,7 +140,8 @@ export function formatTime(seconds: number): string {
 }
 
 /** "1 video", "3 videos" */
-export const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+export const count = (amount: number, noun: string) =>
+  `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 
 const AGE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365.25 * 86400],

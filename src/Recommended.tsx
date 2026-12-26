@@ -58,7 +58,12 @@ export default function Recommended({ heading, onOpen, onSave }: Props) {
         <span className="muted" aria-live="polite">
           {refreshing && "Looking for videos…"}
         </span>
-        <button type="button" className="quiet" disabled={refreshing} onClick={() => void refresh()}>
+        <button
+          type="button"
+          className="quiet"
+          disabled={refreshing}
+          onClick={() => void refresh()}
+        >
           Refresh
         </button>
       </div>

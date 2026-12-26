@@ -62,6 +62,21 @@ pub enum PlayerStatus {
     Error { message: String },
 }
 
+pub enum Source {
+    /// A video ID.
+    Online(String),
+    File(PathBuf),
+}
+
+impl Source {
+    fn address(&self) -> String {
+        match self {
+            Self::Online(id) => format!("ytdl://https://www.youtube.com/watch?v={id}"),
+            Self::File(path) => path.display().to_string(),
+        }
+    }
+}
+
 /// What the interface asks for when it starts a video.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -194,7 +209,7 @@ fn format_selector(max_height: u32) -> String {
 
 fn mpv_args(
     tools: &Tools,
-    video_id: &str,
+    source: &Source,
     options: &PlayOptions,
     window: Option<i64>,
     address: &Path,
@@ -232,14 +247,11 @@ fn mpv_args(
         // Other outputs, such as SDL, ignore `--wid` and open their own window.
         args.push("--vo=gpu-next,gpu,x11".into());
     }
-    args.extend([
-        "--".into(),
-        format!("ytdl://https://www.youtube.com/watch?v={video_id}"),
-    ]);
+    args.extend(["--".into(), source.address()]);
     args
 }
 
-pub fn play(app: &AppHandle, video_id: &str, options: &PlayOptions) -> Result<(), String> {
+pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(), String> {
     let player = app.state::<Player>();
     let tools = tools::locate().ok_or("A program needed for playback is missing.")?;
     let window = player.window_id(app);
@@ -260,7 +272,7 @@ pub fn play(app: &AppHandle, video_id: &str, options: &PlayOptions) -> Result<()
             .env("XDG_SESSION_TYPE", "x11");
     }
     let mut child = command
-        .args(mpv_args(&tools, video_id, options, window, &address))
+        .args(mpv_args(&tools, source, options, window, &address))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

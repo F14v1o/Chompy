@@ -14,13 +14,15 @@ import {
   type Video,
 } from "./api";
 import { ChannelList, ChannelPage } from "./Channels";
+import { DownloadPage } from "./Downloads";
 import Feed from "./Feed";
 import Icon from "./Icons";
 import Legal from "./Legal";
 import { PlaylistList, PlaylistPage } from "./Playlists";
+import ProfilePage from "./Profile";
 import Recommended from "./Recommended";
 import { SaveDialog } from "./Save";
-import { useMediaQuery, useStored, type Accent, type Theme } from "./settings";
+import { useMediaQuery, useProfile, useStored, type Accent, type Theme } from "./settings";
 import SettingsPage from "./SettingsPage";
 import Setup from "./Setup";
 import Sidebar from "./Sidebar";
@@ -29,14 +31,22 @@ import Watch, { type WatchTarget } from "./Watch";
 import WindowControls from "./WindowControls";
 
 export type Page =
-  | { name: "home" | "search" | "playlists" | "channels" | "settings" | "legal" }
+  | {
+      name:
+        | "home"
+        | "search"
+        | "playlists"
+        | "channels"
+        | "downloads"
+        | "profile"
+        | "settings"
+        | "legal";
+    }
   | { name: "playlist"; playlist: Playlist }
   | { name: "channel"; channel: Channel };
 
 type SearchState =
-  | { state: "searching" }
-  | { state: "done"; videos: Video[] }
-  | { state: "error"; message: string };
+  { state: "searching" } | { state: "done"; videos: Video[] } | { state: "error"; message: string };
 
 const looksLikeLink = (text: string) => /^(https?:\/\/\S+|[\w.-]+\.[a-z]{2,}\/\S+)$/i.test(text);
 
@@ -55,7 +65,7 @@ export default function App() {
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [theme, setTheme] = useStored<Theme>("theme", "system");
-
+  const [profile, setProfile] = useProfile();
   const [accent, setAccent] = useStored<Accent>("accent", "blue");
   const [recommendations, setRecommendations] = useStored<"on" | "off">("recommendations", "off");
   /** Home always starts with the subscriptions. */
@@ -261,6 +271,10 @@ export default function App() {
             onSave={setSaving}
           />
         );
+      case "downloads":
+        return <DownloadPage onOpen={watch} onSave={setSaving} />;
+      case "profile":
+        return <ProfilePage profile={profile} onChange={setProfile} />;
       case "settings":
         return (
           <SettingsPage
@@ -289,7 +303,7 @@ export default function App() {
     <>
       {watching && (
         <Watch
-          key={watching.target.id}
+          key={watching.target.file ?? watching.target.id}
           target={watching.target}
           remember={recommendations === "on"}
           isSubscribed={isSubscribed}
@@ -344,7 +358,12 @@ export default function App() {
               spellCheck={false}
             />
             {query && (
-              <button type="button" className="round" aria-label="Clear" onClick={() => setQuery("")}>
+              <button
+                type="button"
+                className="round"
+                aria-label="Clear"
+                onClick={() => setQuery("")}
+              >
                 <Icon name="close" />
               </button>
             )}
@@ -362,7 +381,13 @@ export default function App() {
         </header>
 
         {narrow && drawer && <div className="backdrop" onClick={() => setDrawer(false)} />}
-        <Sidebar page={page} channels={channels} expanded={expanded} onNavigate={navigate} />
+        <Sidebar
+          page={page}
+          channels={channels}
+          profile={profile}
+          expanded={expanded}
+          onNavigate={navigate}
+        />
 
         <main className="page">
           {report && !report.ready && <Setup report={report} onCheck={refreshTools} />}

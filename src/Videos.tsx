@@ -1,30 +1,49 @@
-import { formatAge, formatTime, type Video } from "./api";
+import { useState } from "react";
+import { formatAge, formatTime, type LocalVideo, type Video } from "./api";
 import Icon from "./Icons";
 
 type Props = {
-  videos: Video[];
+  videos: (Video | LocalVideo)[];
   /** A grid fits as many videos in a row as the window allows, rows show one each. */
   layout: "grid" | "rows";
   /** Shown while a title is not known. */
   untitled?: string;
   onOpen: (video: Video) => void;
   onSave: (video: Video) => void;
-  /** Only in playlists. */
+  /** Only where videos can be taken out again. */
   onRemove?: (video: Video) => void;
+  removeLabel?: string;
 };
 
 export const thumbnail = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
-export default function Videos({ videos, layout, untitled, onOpen, onSave, onRemove }: Props) {
+/** Without a connection, downloads fall back to a frame of the video. */
+function Thumbnail({ video }: { video: Video | LocalVideo }) {
+  const [offline, setOffline] = useState(false);
+  const picture = "file" in video && (offline || !video.id) ? video.picture : null;
+  if (!picture && (offline || !video.id)) return null;
+  return (
+    <img
+      src={picture || thumbnail(video.id)}
+      alt=""
+      loading="lazy"
+      onError={() => setOffline(true)}
+    />
+  );
+}
+
+export default function Videos(props: Props) {
+  const { videos, layout, untitled, onOpen, onSave, onRemove } = props;
+  const removeLabel = props.removeLabel ?? "Remove from playlist";
   return (
     <ul className={`videos ${layout}`}>
       {videos.map((video) => {
         const title = video.title || untitled || "Unavailable video";
         return (
-          <li key={video.id}>
+          <li key={"file" in video ? video.file : video.id}>
             <button type="button" className="video" onClick={() => onOpen(video)}>
               <span className="thumbnail">
-                <img src={thumbnail(video.id)} alt="" loading="lazy" />
+                <Thumbnail video={video} />
                 {video.live ? (
                   <span className="badge live">Live</span>
                 ) : (
@@ -50,22 +69,24 @@ export default function Videos({ videos, layout, untitled, onOpen, onSave, onRem
                 <button
                   type="button"
                   className="round glass"
-                  title="Remove from playlist"
-                  aria-label={`Remove ${title} from playlist`}
+                  title={removeLabel}
+                  aria-label={`${removeLabel}: ${title}`}
                   onClick={() => onRemove(video)}
                 >
                   <Icon name="close" />
                 </button>
               )}
-              <button
-                type="button"
-                className="round glass"
-                title="Save to playlist"
-                aria-label={`Save ${title} to a playlist`}
-                onClick={() => onSave(video)}
-              >
-                <Icon name="plus" />
-              </button>
+              {video.id && (
+                <button
+                  type="button"
+                  className="round glass"
+                  title="Save or download"
+                  aria-label={`Save or download ${title}`}
+                  onClick={() => onSave(video)}
+                >
+                  <Icon name="plus" />
+                </button>
+              )}
             </span>
           </li>
         );

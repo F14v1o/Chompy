@@ -1,11 +1,14 @@
 import type { Channel } from "./api";
 import type { Page } from "./App";
 import { Avatar } from "./Channels";
+import { ProfilePicture } from "./Profile";
+import type { Profile } from "./settings";
 import Icon, { type IconName } from "./Icons";
 
 type Props = {
   page: Page;
   channels: Channel[];
+  profile: Profile;
   /** Otherwise only icons are shown. */
   expanded: boolean;
   onNavigate: (page: Page) => void;
@@ -15,9 +18,10 @@ const MAIN: { page: Page; label: string; icon: IconName; includes?: Page["name"]
   { page: { name: "home" }, label: "Home", icon: "home" },
   { page: { name: "playlists" }, label: "Playlists", icon: "playlist", includes: "playlist" },
   { page: { name: "channels" }, label: "Channels", icon: "channels" },
+  { page: { name: "downloads" }, label: "Downloads", icon: "download" },
 ];
 
-export default function Sidebar({ page, channels, expanded, onNavigate }: Props) {
+export default function Sidebar({ page, channels, profile, expanded, onNavigate }: Props) {
   const entry = (target: Page, label: string, icon: React.ReactNode, current: boolean) => (
     <button
       type="button"
@@ -56,6 +60,12 @@ export default function Sidebar({ page, channels, expanded, onNavigate }: Props)
           </li>
         ))}
       </ul>
+      {entry(
+        { name: "profile" },
+        profile.name.trim() || "Profile",
+        <ProfilePicture profile={profile} />,
+        page.name === "profile",
+      )}
       {entry(
         { name: "settings" },
         "Settings",

@@ -8,7 +8,9 @@ import {
   type Playlist,
   type Video,
 } from "./api";
+import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
+import { useStored } from "./settings";
 
 /** Puts a video into playlists or takes it out again. */
 export function SavePanel({ video }: { video: Video }) {
@@ -95,6 +97,7 @@ export function SavePanel({ video }: { video: Video }) {
 /** The same as a dialog, for lists of videos. */
 export function SaveDialog({ video, onClose }: { video: Video; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [quality] = useStored<number>("quality", 1080);
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
@@ -106,7 +109,7 @@ export function SaveDialog({ video, onClose }: { video: Video; onClose: () => vo
     >
       <div className="dialog">
         <header>
-          <h2 id="save-title">Save to playlist</h2>
+          <h2 id="save-title">Save video</h2>
           <button
             type="button"
             className="round"
@@ -118,6 +121,11 @@ export function SaveDialog({ video, onClose }: { video: Video; onClose: () => vo
         </header>
         <p className="muted">{video.title}</p>
         <SavePanel video={video} />
+        {!video.live && (
+          <div className="inline">
+            <DownloadButton video={video} maxHeight={quality} />
+          </div>
+        )}
       </div>
     </dialog>
   );

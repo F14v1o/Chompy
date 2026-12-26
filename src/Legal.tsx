@@ -12,9 +12,10 @@ export default function Legal({ onBack }: { onBack: () => void }) {
         reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC.
       </p>
       <p>
-        The app does not store or distribute any videos itself. All content belongs to its respective
-        rights holders. Users are responsible for complying with applicable law and the terms of the
-        services they use.
+        The app does not come with any videos and does not publish any. All content belongs to its
+        respective rights holders. Only download videos when you have the right to do so, for
+        example because the law or the rights holder allows it. Users are responsible for complying
+        with applicable law and the terms of the services they use.
       </p>
       <p>The software is provided without warranty of any kind.</p>
     </section>

@@ -13,6 +13,7 @@ import {
 } from "./api";
 import { SubscribeButton } from "./Channels";
 import Controls, { type Playback } from "./Controls";
+import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
 import { SavePanel } from "./Save";
 import { useStored } from "./settings";
@@ -21,10 +22,13 @@ import WindowControls from "./WindowControls";
 /** Everything but the ID is unknown at first when a link was pasted. */
 export type WatchTarget = {
   id: string;
+  /** Set for videos from the folder. */
+  file?: string;
   title?: string;
   channel?: string | null;
   channelId?: string | null;
   duration?: number | null;
+  live?: boolean;
   published?: number | null;
 };
 /** What is known once the video has loaded. */
@@ -64,6 +68,8 @@ export default function Watch(props: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Files only exist in one quality. */
+  const [stored, setStored] = useState(false);
   const [volume, setVolume] = useStored<number>("volume", 100);
   const [quality, setQuality] = useStored<number>("quality", 1080);
 
@@ -78,12 +84,13 @@ export default function Watch(props: Props) {
     async (maxHeight: number, seconds: number) => {
       setStatus({ state: "loading" });
       try {
-        await play(target.id, { maxHeight, volume, speed, start: seconds });
+        const local = await play(target, { maxHeight, volume, speed, start: seconds });
+        setStored(local);
       } catch (error) {
         setStatus({ state: "error", message: String(error) });
       }
     },
-    [target.id, volume, speed],
+    [target, volume, speed],
   );
 
   const toggleFullscreen = useCallback(async () => {
@@ -207,12 +214,24 @@ export default function Watch(props: Props) {
   const channel = channelName && channelId ? { id: channelId, name: channelName } : null;
   const published = details?.published ?? target.published ?? null;
 
+  /** Only videos with an ID can be saved. */
+  const video = title &&
+    target.id && {
+      id: target.id,
+      title,
+      channel: channelName ?? null,
+      channelId: channelId ?? null,
+      duration: target.duration ?? playback.duration ?? null,
+      live: target.live ?? false,
+      published,
+    };
+
   const layout = mini ? "watch mini glass" : fullscreen ? "watch fullscreen" : "watch";
   const paused = playback.pause === true || playback["eof-reached"] === true;
 
   const isKnown = Boolean(title);
   useEffect(() => {
-    if (!props.remember || !ready || !title) return;
+    if (!props.remember || !target.id || !ready || !title) return;
     rememberVideo({
       id: target.id,
       title,
@@ -298,7 +317,7 @@ export default function Watch(props: Props) {
           ref={bar}
           playback={playback}
           ready={ready}
-          quality={quality}
+          quality={stored ? null : quality}
           fullscreen={fullscreen}
           onPrevious={props.onPrevious}
           onNext={props.onNext}
@@ -324,7 +343,7 @@ export default function Watch(props: Props) {
               {details?.published && <span className="age">{formatDate(details.published)}</span>}
             </p>
           </div>
-          {title && (
+          {video && (
             <button
               type="button"
               className="quiet"
@@ -334,6 +353,7 @@ export default function Watch(props: Props) {
               Save
             </button>
           )}
+          {video && !video.live && <DownloadButton video={video} maxHeight={quality} />}
           {channel && (
             <SubscribeButton
               channel={channel}
@@ -342,19 +362,7 @@ export default function Watch(props: Props) {
             />
           )}
           {/* A menu on top of the page would disappear behind the video, so this opens below. */}
-          {saving && title && (
-            <SavePanel
-              video={{
-                id: target.id,
-                title,
-                channel: channelName ?? null,
-                channelId: channelId ?? null,
-                duration: target.duration ?? playback.duration ?? null,
-                live: false,
-                published,
-              }}
-            />
-          )}
+          {saving && video && <SavePanel video={video} />}
         </div>
       )}
     </main>

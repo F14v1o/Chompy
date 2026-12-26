@@ -24,7 +24,8 @@ type Props = {
   ref: Ref<HTMLDivElement>;
   playback: Playback;
   ready: boolean;
-  quality: number;
+  /** Missing if there is nothing to choose. */
+  quality: number | null;
   fullscreen: boolean;
   onQuality: (height: number) => void;
   onFullscreen: () => void;
@@ -104,7 +105,13 @@ export default function Controls(props: Props) {
             <Icon name="previous" />
           </button>
         )}
-        <button type="button" title={playLabel} aria-label={playLabel} disabled={!ready} onClick={togglePlay}>
+        <button
+          type="button"
+          title={playLabel}
+          aria-label={playLabel}
+          disabled={!ready}
+          onClick={togglePlay}
+        >
           <Icon name={ended ? "replay" : paused ? "play" : "pause"} />
         </button>
         {(props.onPrevious || props.onNext) && (
@@ -183,23 +190,25 @@ export default function Controls(props: Props) {
             </option>
           ))}
         </select>
-        <select
-          aria-label="Quality"
-          title={playback.height ? `Playing in ${playback.height}p` : "Quality"}
-          value={quality}
-          disabled={!ready}
-          onChange={(event) => {
-            props.onQuality(Number(event.target.value));
-            release(event);
-          }}
-        >
-          {QUALITIES.map((height) => (
-            <option key={height} value={height}>
-              {/* A video may not exist in the chosen quality, so show what is playing. */}
-              {height === quality && ready && playback.height ? playback.height : height}p
-            </option>
-          ))}
-        </select>
+        {quality !== null && (
+          <select
+            aria-label="Quality"
+            title={playback.height ? `Playing in ${playback.height}p` : "Quality"}
+            value={quality}
+            disabled={!ready}
+            onChange={(event) => {
+              props.onQuality(Number(event.target.value));
+              release(event);
+            }}
+          >
+            {QUALITIES.map((height) => (
+              <option key={height} value={height}>
+                {/* A video may not exist in the chosen quality, so show what is playing. */}
+                {height === quality && ready && playback.height ? playback.height : height}p
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           title={fullscreen ? "Exit full screen" : "Full screen"}

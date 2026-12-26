@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod details;
+mod downloads;
 mod feed;
+mod files;
 mod import;
 mod ipc;
 mod library;
@@ -20,9 +22,11 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use downloads::{Download, Downloads};
+use files::{Folder, LocalVideo};
 use import::Summary;
 use library::{Channel, Library};
-use player::{Control, PlayOptions, Player};
+use player::{Control, PlayOptions, Player, Source};
 use playlists::Playlist;
 use tools::ToolReport;
 use video_window::Bounds;
@@ -44,12 +48,26 @@ fn search_videos(query: &str) -> Result<Vec<Video>, String> {
     videos::search(query)
 }
 
+/// Plays a file from the video folder or a video by its ID. Returns whether it
+/// is stored on this computer.
 #[tauri::command(async)]
-fn play(app: AppHandle, id: &str, options: PlayOptions) -> Result<(), String> {
-    if !link::is_video_id(id) {
-        return Err("This is not a valid video.".into());
-    }
-    player::play(&app, id, &options)
+fn play(
+    app: AppHandle,
+    folder: State<Folder>,
+    id: &str,
+    file: Option<&str>,
+    options: PlayOptions,
+) -> Result<bool, String> {
+    let source = match file {
+        Some(file) => Source::File(folder.path(file).ok_or("This file no longer exists.")?),
+        None if !link::is_video_id(id) => return Err("This is not a valid video.".into()),
+        None => match folder.downloaded(id) {
+            Some(path) => Source::File(path),
+            None => Source::Online(id.into()),
+        },
+    };
+    player::play(&app, &source, &options)?;
+    Ok(matches!(source, Source::File(_)))
 }
 
 #[tauri::command(async)]
@@ -233,6 +251,89 @@ fn complete_playlist(library: State<Library>, id: i64) -> Result<usize, String> 
     details::complete_playlist(&library, id).map_err(database_error)
 }
 
+#[tauri::command]
+fn downloads(downloads: State<Downloads>) -> Vec<Download> {
+    downloads.list()
+}
+
+#[tauri::command(async)]
+fn download(app: AppHandle, video: Video, max_height: u32) -> Result<(), String> {
+    if !link::is_video_id(&video.id) {
+        return Err("This is not a valid video.".into());
+    }
+    downloads::start(&app, video, max_height);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn cancel_download(app: AppHandle, id: &str) {
+    downloads::cancel(&app, id);
+}
+
+/// Downloaded and own videos.
+#[tauri::command(async)]
+fn local_videos(library: State<Library>, folder: State<Folder>) -> Result<Vec<LocalVideo>, String> {
+    library.local_videos(&folder).map_err(database_error)
+}
+
+/// Makes missing previews and reports each one.
+#[tauri::command(async)]
+fn make_previews(
+    app: AppHandle,
+    library: State<Library>,
+    folder: State<Folder>,
+) -> Result<(), String> {
+    let Some(tools) = tools::locate() else {
+        return Ok(());
+    };
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    library
+        .make_previews(&folder, &tools, &cache, || {
+            let _ = app.emit("preview-made", ());
+        })
+        .map_err(database_error)
+}
+
+/// Copies videos into the folder. Returns whether any were chosen.
+#[tauri::command(async)]
+fn add_files(window: WebviewWindow, folder: State<Folder>) -> Result<bool, String> {
+    let files = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("Videos", &files::EXTENSIONS)
+        .blocking_pick_files();
+    let Some(files) = files else {
+        return Ok(false);
+    };
+    folder.create()?;
+    for file in files {
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        folder
+            .add(&path)
+            .map_err(|error| format!("{} could not be copied: {error}", path.display()))?;
+    }
+    Ok(true)
+}
+
+/// Moves a video to the system's trash.
+#[tauri::command(async)]
+fn remove_file(folder: State<Folder>, file: &str) -> Result<(), String> {
+    let path = folder.path(file).ok_or("This file no longer exists.")?;
+    trash::delete(path).map_err(|error| format!("The file could not be removed: {error}"))
+}
+
+#[tauri::command(async)]
+fn open_folder(app: AppHandle, folder: State<Folder>) -> Result<(), String> {
+    let path = folder.create()?.to_string_lossy();
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
 /// Asks for the export files and reads them. Returns nothing if the user cancels.
 #[tauri::command(async)]
 fn import_library(
@@ -312,10 +413,12 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Player::default())
+        .manage(Downloads::default())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
             adopt_old_library(&folder);
+            app.manage(Folder::locate(app.handle())?);
             app.manage(Library::open(&folder.join("library.db"))?);
             Ok(())
         })
@@ -348,6 +451,14 @@ fn main() {
             add_to_playlist,
             remove_from_playlist,
             complete_playlist,
+            downloads,
+            download,
+            cancel_download,
+            local_videos,
+            make_previews,
+            add_files,
+            remove_file,
+            open_folder,
             import_library,
             open_export_page,
             can_blur
@@ -357,6 +468,7 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Player>().stop();
+                app.state::<Downloads>().cancel_all();
             }
         });
 }

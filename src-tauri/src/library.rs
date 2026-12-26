@@ -11,7 +11,7 @@ use crate::videos::Video;
 const FEED_LENGTH: u32 = 200;
 
 /// Each entry upgrades the database by one version. Never change an existing one.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     "
     CREATE TABLE channels (
         id TEXT PRIMARY KEY,
@@ -66,6 +66,20 @@ const MIGRATIONS: [&str; 3] = [
     CREATE TABLE recommendations (
         position INTEGER PRIMARY KEY,
         video TEXT NOT NULL
+    ) STRICT;
+",
+    "
+    CREATE TABLE downloads (
+        video_id TEXT PRIMARY KEY,
+        video TEXT NOT NULL
+    ) STRICT;
+    -- Size and date tell whether a file is still the same.
+    CREATE TABLE previews (
+        file TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        duration REAL,
+        picture TEXT NOT NULL
     ) STRICT;
 ",
 ];
