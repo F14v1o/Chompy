@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "programs/": "programs/",
+      "../licenses/": "licenses/"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["mpv", "ffmpeg"]
+      },
+      "rpm": {
+        "depends": ["mpv", "/usr/bin/ffmpeg"]
+      },
+      "appimage": {
+        "files": {
+          "/usr/bin/mpv": "/usr/bin/mpv",
+          "/usr/bin/ffmpeg": "/usr/bin/ffmpeg"
+        }
+      }
+    }
+  }
+}

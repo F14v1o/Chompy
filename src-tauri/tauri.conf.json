@@ -10,7 +10,16 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Chompy", "width": 1280, "height": 820, "minWidth": 480, "minHeight": 420, "decorations": false }],
+    "windows": [
+      {
+        "title": "Chompy",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 480,
+        "minHeight": 420,
+        "decorations": false
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://yt3.googleusercontent.com https://yt3.ggpht.com; connect-src ipc: http://ipc.localhost"
     }
@@ -21,6 +30,19 @@
     "publisher": "F14v1o",
     "category": "Video",
     "shortDescription": "Lightweight, distraction-free video player",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/F14v1o/HaiRohr/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
+    }
   }
 }

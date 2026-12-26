@@ -9,14 +9,17 @@ use std::{
 
 use serde::Serialize;
 
+use crate::programs;
+
 /// JavaScript runtimes in order of preference: program name, name for yt-dlp.
+/// One that comes with the app goes first.
 const JS_RUNTIMES: [(&str, &str); 3] = [("deno", "deno"), ("qjs", "quickjs"), ("node", "node")];
 
 pub struct Tools {
     pub mpv: PathBuf,
     pub yt_dlp: PathBuf,
-    /// Runtime name as yt-dlp expects it.
-    pub js_runtime: &'static str,
+    /// Name and path of the runtime as yt-dlp expects them.
+    pub js_runtime: String,
     /// Only needed to download videos in good quality.
     pub ffmpeg: Option<PathBuf>,
 }
@@ -57,24 +60,42 @@ pub fn search_path() -> OsString {
     env::join_paths(dirs).unwrap_or(current)
 }
 
+/// Looks for a program of the system, not for one that came with the app.
 pub fn find(program: &str) -> Option<PathBuf> {
+    let app_dir = env::var_os("APPDIR").map(PathBuf::from);
     which::which_in_global(program, Some(search_path()))
         .ok()?
-        .next()
+        .find(|path| app_dir.as_ref().is_none_or(|dir| !path.starts_with(dir)))
+}
+
+/// On Linux, the system's own mpv and ffmpeg fit its graphics drivers best.
+fn find_media(program: &str) -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        find(program).or_else(|| programs::bundled(program))
+    } else {
+        programs::bundled(program).or_else(|| find(program))
+    }
+}
+
+fn find_yt_dlp() -> Option<PathBuf> {
+    programs::yt_dlp().or_else(|| find("yt-dlp"))
 }
 
 fn find_js_runtime() -> Option<(PathBuf, &'static str)> {
-    JS_RUNTIMES
-        .iter()
-        .find_map(|(program, name)| find(program).map(|path| (path, *name)))
+    let search = |find: &dyn Fn(&str) -> Option<PathBuf>| {
+        let mut runtimes = JS_RUNTIMES.iter();
+        runtimes.find_map(|(program, name)| find(program).map(|path| (path, *name)))
+    };
+    search(&programs::bundled).or_else(|| search(&find))
 }
 
 pub fn locate() -> Option<Tools> {
+    let (js_path, js_name) = find_js_runtime()?;
     Some(Tools {
-        mpv: find("mpv")?,
-        yt_dlp: find("yt-dlp")?,
-        js_runtime: find_js_runtime()?.1,
-        ffmpeg: find("ffmpeg"),
+        mpv: find_media("mpv")?,
+        yt_dlp: find_yt_dlp()?,
+        js_runtime: format!("{js_name}:{}", js_path.display()),
+        ffmpeg: find_media("ffmpeg"),
     })
 }
 
@@ -87,7 +108,7 @@ impl Tools {
             "--ignore-config",
             "--no-warnings",
             "--js-runtimes",
-            self.js_runtime,
+            &self.js_runtime,
         ]);
         command
     }
@@ -165,8 +186,8 @@ pub fn report() -> ToolReport {
         None => (None, "deno"),
     };
     let tools = vec![
-        tool("mpv", "plays the video", find("mpv")),
-        tool("yt-dlp", "finds the video stream", find("yt-dlp")),
+        tool("mpv", "plays the video", find_media("mpv")),
+        tool("yt-dlp", "finds the video stream", find_yt_dlp()),
         tool(js_name, "needed by yt-dlp", js_path),
     ];
     ToolReport {

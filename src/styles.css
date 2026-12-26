@@ -229,7 +229,7 @@ section.narrow, .settings { max-width: 900px; }
 .toolbar h1:has(+ button), .toolbar h1:has(+ form) { margin-right: auto; }
 .toolbar button { padding: 7px 16px; font-size: 14px; }
 .toolbar .avatar { width: 44px; height: 44px; margin: 0; font-size: 18px; }
-.inline { display: flex; flex-wrap: wrap; gap: 8px; }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inline input { padding: 6px 16px; font-size: 14px; }
 .inline button { padding: 7px 16px; font-size: 14px; }
 

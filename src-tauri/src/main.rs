@@ -12,9 +12,11 @@ mod library;
 mod link;
 mod player;
 mod playlists;
+mod programs;
 mod recommend;
 mod together;
 mod tools;
+mod updates;
 mod video_window;
 mod videos;
 
@@ -33,12 +35,39 @@ use player::{Control, PlayOptions, Player, Source};
 use playlists::Playlist;
 use together::{Action, Media, Profile};
 use tools::ToolReport;
+use updates::NewVersion;
 use video_window::Bounds;
 use videos::Video;
 
 #[tauri::command(async)]
 fn check_tools() -> ToolReport {
     tools::report()
+}
+
+/// Fetches yt-dlp, or a newer version of it. Returns whether anything changed.
+#[tauri::command(async)]
+fn prepare_programs(app: AppHandle) -> Result<bool, String> {
+    let shown = std::cell::Cell::new(u64::MAX);
+    programs::update(programs::REGULARLY, |percent| {
+        if shown.replace(percent) != percent {
+            let _ = app.emit("program-progress", percent);
+        }
+    })
+}
+
+#[tauri::command]
+fn can_update(app: AppHandle) -> bool {
+    updates::is_supported(&app)
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<NewVersion>, String> {
+    updates::check(&app).await
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    updates::install(&app).await
 }
 
 /// Reads the video ID from a pasted link.
@@ -477,6 +506,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Player::default())
         .manage(Downloads::default())
         .manage(Company::default())
@@ -484,12 +514,17 @@ fn main() {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
             adopt_old_library(&folder);
+            programs::set_folders(app.handle())?;
             app.manage(Folder::locate(app.handle())?);
             app.manage(Library::open(&folder.join("library.db"))?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             check_tools,
+            prepare_programs,
+            can_update,
+            check_update,
+            install_update,
             video_id,
             search_videos,
             play,

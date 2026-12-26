@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
-    ipc,
+    ipc, programs,
     tools::{self, Tools},
     video_window::{Bounds, VideoWindow},
 };
@@ -336,7 +336,7 @@ fn mpv_args(
     args.extend(window.map(|id| format!("--wid={id}")));
     if cfg!(target_os = "linux") && window.is_some() {
         // Other outputs, such as SDL, ignore `--wid` and open their own window.
-        args.push("--vo=gpu-next,gpu,x11".into());
+        args.push("--vo=gpu,x11".into());
     }
     args.extend(["--".into(), source.address()]);
     args
@@ -504,6 +504,10 @@ fn watch_exit(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
     ipc::clean_up(&running.address);
     drop(session);
 
+    if !success {
+        // A new yt-dlp is the usual cure when a video does not play.
+        thread::spawn(|| programs::update(programs::AFTER_FAILURE, |_| {}));
+    }
     let status = if success {
         PlayerStatus::Idle
     } else {

@@ -53,6 +53,13 @@ export type Bounds = { x: number; y: number; width: number; height: number; clip
 
 export const canBlur = () => invoke<boolean>("can_blur");
 export const checkTools = () => invoke<ToolReport>("check_tools");
+/** Fetches yt-dlp or a newer version of it. Resolves to whether anything changed. */
+export const preparePrograms = () => invoke<boolean>("prepare_programs");
+export type NewVersion = { version: string; notes: string | null };
+export const canUpdate = () => invoke<boolean>("can_update");
+export const checkUpdate = () => invoke<NewVersion | null>("check_update");
+/** Restarts the app when it is done. */
+export const installUpdate = () => invoke("install_update");
 export const videoId = (link: string) => invoke<string>("video_id", { link });
 export const searchVideos = (query: string) => invoke<Video[]>("search_videos", { query });
 export const listChannels = () => invoke<Channel[]>("channels");

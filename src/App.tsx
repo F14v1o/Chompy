@@ -5,6 +5,7 @@ import {
   checkTools,
   listChannels,
   loadAvatars,
+  preparePrograms,
   rememberSearch,
   searchVideos,
   shareVideo,
@@ -29,6 +30,7 @@ import SettingsPage from "./SettingsPage";
 import Setup from "./Setup";
 import Sidebar from "./Sidebar";
 import { SessionBar, SessionPage, useSession } from "./Together";
+import { UpdateNotice, useNewVersion } from "./Updates";
 import Videos from "./Videos";
 import Watch, { type WatchTarget } from "./Watch";
 import WindowControls from "./WindowControls";
@@ -72,6 +74,9 @@ export default function App() {
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [report, setReport] = useState<ToolReport | null>(null);
   const [channels, setChannels] = useState<Channel[] | null>(null);
+  /** Whether the app may still be fetching yt-dlp, and why that failed. */
+  const [preparing, setPreparing] = useState(true);
+  const [preparation, setPreparation] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [theme, setTheme] = useStored<Theme>("theme", "system");
   const [profile, setProfile] = useProfile();
@@ -85,6 +90,9 @@ export default function App() {
   const [sidebar, setSidebar] = useStored<"open" | "closed">("sidebar", "open");
   const [drawer, setDrawer] = useState(false);
   const expanded = narrow ? drawer : sidebar === "open";
+
+  const [updates, setUpdates] = useStored<"on" | "off">("updates", "on");
+  const newVersion = useNewVersion(updates === "on");
 
   const session = useSession();
   const { room } = session;
@@ -109,6 +117,10 @@ export default function App() {
     void canBlur().then((blur) => (document.documentElement.dataset.blur = blur ? "on" : "off"));
     refreshTools();
     refreshChannels();
+    preparePrograms()
+      .then((changed) => changed && refreshTools())
+      .catch((error) => setPreparation(String(error)))
+      .finally(() => setPreparing(false));
   }, [refreshChannels]);
 
   // Pictures are decoration, so a failure only means that letters stay in their place.
@@ -366,6 +378,8 @@ export default function App() {
             onAccent={setAccent}
             recommendations={recommendations === "on"}
             onRecommendations={(on) => setRecommendations(on ? "on" : "off")}
+            updates={updates === "on"}
+            onUpdates={(on) => setUpdates(on ? "on" : "off")}
             onImported={refreshChannels}
             onLegal={() => navigate({ name: "legal" })}
           />
@@ -477,7 +491,15 @@ export default function App() {
         />
 
         <main className="page">
-          {report && !report.ready && <Setup report={report} onCheck={refreshTools} />}
+          <UpdateNotice found={newVersion} />
+          {report && !report.ready && (
+            <Setup
+              report={report}
+              preparing={preparing}
+              error={preparation}
+              onCheck={refreshTools}
+            />
+          )}
           <div key={visit}>{content()}</div>
         </main>
       </div>

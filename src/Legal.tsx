@@ -17,6 +17,11 @@ export default function Legal({ onBack }: { onBack: () => void }) {
         example because the law or the rights holder allows it. Users are responsible for complying
         with applicable law and the terms of the services they use.
       </p>
+      <p>
+        The finished packages come with mpv, FFmpeg and QuickJS-ng, and the app downloads yt-dlp.
+        These are separate programs under their own licenses, which are in the folder “licenses” of
+        the app and in its source code.
+      </p>
       <p>The software is provided without warranty of any kind.</p>
     </section>
   );

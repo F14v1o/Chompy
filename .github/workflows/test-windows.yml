@@ -1,0 +1,66 @@
+name: Test on Windows
+
+# Installs the packed app on a real Windows, plays a video and updates the app.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/test-windows.yml
+      - scripts/**
+      - src-tauri/**
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Install, play, update
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: node scripts/fetch-programs.mjs
+      - name: Build an old and a new version
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          npx tauri signer generate --ci -p "" -w test.key
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat test.key)"
+          mkdir setups
+          for version in 0.0.1 99.0.0; do
+            VERSION=$version node -e 'console.log(JSON.stringify({
+              version: process.env.VERSION,
+              bundle: { createUpdaterArtifacts: true },
+              plugins: { updater: {
+                pubkey: require("fs").readFileSync("test.key.pub", "utf8").trim(),
+                endpoints: ["http://127.0.0.1:8899/latest.json"],
+                dangerousInsecureTransportProtocol: true,
+              } },
+            }))' > test.json
+            npx tauri build --debug --bundles nsis --config src-tauri/tauri.release.conf.json --config test.json
+            mv src-tauri/target/debug/bundle/nsis/*$version* setups/
+          done
+      - name: Install, play, update
+        timeout-minutes: 10
+        run: node scripts/test-windows.mjs setups/*0.0.1*.exe setups/*99.0.0*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screenshots
+          path: screenshots

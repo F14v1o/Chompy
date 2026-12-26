@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { clearHistory, count, importLibrary, openExportPage, type ImportSummary } from "./api";
+import { UpdateSettings } from "./Updates";
 import { ACCENTS, type Accent, type Theme } from "./settings";
 
 type Props = {
@@ -9,6 +10,8 @@ type Props = {
   onAccent: (accent: Accent) => void;
   recommendations: boolean;
   onRecommendations: (on: boolean) => void;
+  updates: boolean;
+  onUpdates: (on: boolean) => void;
   onImported: () => void;
   onLegal: () => void;
 };
@@ -149,6 +152,8 @@ export default function SettingsPage(props: Props) {
           {cleared ? "History cleared" : "Clear history"}
         </button>
       </div>
+
+      <UpdateSettings enabled={props.updates} onEnabled={props.onUpdates} />
 
       <button type="button" className="link" onClick={onLegal}>
         Legal
