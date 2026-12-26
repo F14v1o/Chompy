@@ -50,7 +50,7 @@ pub fn search_path() -> OsString {
         let base = |name: &str| env::var_os(name).map(PathBuf::from);
         dirs.extend(base("LOCALAPPDATA").map(|dir| dir.join("Microsoft/WinGet/Links")));
         dirs.extend(base("LOCALAPPDATA").map(|dir| dir.join("Programs/mpv")));
-        dirs.extend(base("ProgramFiles").map(|dir| dir.join("mpv")));
+        dirs.extend(base("ProgramFiles").map(|dir| dir.join("MPV Player")));
     }
     env::join_paths(dirs).unwrap_or(current)
 }
