@@ -63,6 +63,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - name: Make room on the disk
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
       - name: Install Linux libraries
         if: runner.os == 'Linux'
         run: |
@@ -76,6 +79,10 @@ jobs:
         with:
           name: ffmpeg
           path: src-tauri/programs
+      - name: Let the tests find mpv
+        if: runner.os == 'Windows'
+        shell: bash
+        run: cygpath -w "$PWD/src-tauri/programs/mpv" >> "$GITHUB_PATH"
       - name: Tests
         run: cargo test --locked -- --include-ignored
         working-directory: src-tauri

@@ -34,6 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
       - run: npm ci
       - run: node scripts/fetch-programs.mjs
       - name: Build an old and a new version
@@ -46,6 +47,10 @@ jobs:
           for version in 0.0.1 99.0.0; do
             VERSION=$version node -e 'console.log(JSON.stringify({
               version: process.env.VERSION,
+              app: { windows: [{
+                ...require("./src-tauri/tauri.conf.json").app.windows[0],
+                additionalBrowserArgs: "--remote-debugging-port=9222",
+              }] },
               bundle: { createUpdaterArtifacts: true },
               plugins: { updater: {
                 pubkey: require("fs").readFileSync("test.key.pub", "utf8").trim(),

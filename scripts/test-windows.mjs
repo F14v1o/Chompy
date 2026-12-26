@@ -22,7 +22,10 @@ function screenshot(name) {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-    $image.Save('${file}')`);
+    $image.Save('${file}')
+    $small = New-Object System.Drawing.Bitmap $image, 1024, 768
+    $small.Save('${file}.jpg', [System.Drawing.Imaging.ImageFormat]::Jpeg)`);
+  console.log(`IMAGE ${name} ${readFileSync(`${file}.jpg`, "base64")}`);
 }
 
 async function until(what, seconds, look) {
@@ -32,16 +35,19 @@ async function until(what, seconds, look) {
     await sleep(1000);
   }
   screenshot("failed");
+  console.log(powershell("Get-Process chompy, msedgewebview2, mpv -ErrorAction SilentlyContinue"));
   throw new Error(`Timed out: ${what}`);
 }
 
 /** Runs code in the page of the app and returns the result. */
 async function connect() {
   let page;
+  let last;
   await until("the window opens", 60, async () => {
     const pages = await fetch("http://127.0.0.1:9222/json")
       .then((answer) => answer.json())
       .catch(() => []);
+    if (JSON.stringify(pages) !== last) console.log((last = JSON.stringify(pages)));
     page = pages.find((page) => page.type === "page" && page.url.includes("tauri.localhost"));
     return page;
   });
@@ -87,10 +93,6 @@ const picture = "av://lavfi:testsrc=duration=120:size=1280x720:rate=30";
 execFileSync(mpv, [picture, "--no-config", "--ovc=mpeg4", `--o=${clip}`]);
 
 spawn(join(APP, "chompy.exe"), {
-  env: {
-    ...process.env,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222",
-  },
   detached: true,
   stdio: "ignore",
 }).unref();
