@@ -2,7 +2,7 @@ name: Build packages
 
 on:
   push:
-    branches: [main]
+    branches: [main, find-mpv]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -45,6 +45,12 @@ jobs:
       - name: Install mpv on Windows
         if: runner.os == 'Windows'
         run: winget install --id shinchiro.mpv --exact --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
+      - name: Locate mpv
+        if: runner.os == 'Windows'
+        run: |
+          Get-ChildItem "$env:ProgramFiles","${env:ProgramFiles(x86)}","$env:LOCALAPPDATA","$env:APPDATA","$env:ProgramData" -Recurse -Filter mpv.exe -ErrorAction SilentlyContinue | % FullName
+          Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\mpv.exe","HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\mpv.exe" -ErrorAction SilentlyContinue | Out-String
+          [Environment]::GetEnvironmentVariable('Path','User'); [Environment]::GetEnvironmentVariable('Path','Machine') -split ';' | Select-String mpv
       - run: npm ci
       - name: Tests
         run: cargo test --locked -- --include-ignored
