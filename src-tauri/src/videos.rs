@@ -42,6 +42,30 @@ pub fn of_channel(
     list(tools, &target, limit)
 }
 
+/// The address of a channel's picture.
+pub fn channel_avatar(tools: &Tools, channel_id: &str) -> Option<String> {
+    let output = tools
+        .yt_dlp_command()
+        .args(["--flat-playlist", "--dump-single-json"])
+        .args(["--socket-timeout", "15", "--playlist-items", "0", "--"])
+        .arg(format!(
+            "https://www.youtube.com/channel/{channel_id}/videos"
+        ))
+        .output()
+        .ok()?;
+    avatar(&serde_json::from_slice(&output.stdout).ok()?)
+}
+
+/// Channel pages list pictures and banners together.
+fn avatar(page: &Value) -> Option<String> {
+    let pictures = page["thumbnails"].as_array()?;
+    let picture = pictures.iter().find(|picture| {
+        picture["id"] == "avatar_uncropped"
+            || (picture["width"].is_u64() && picture["width"] == picture["height"])
+    })?;
+    picture["url"].as_str().map(str::to_owned)
+}
+
 /// The error is what yt-dlp reported, if it is readable.
 fn list(tools: &Tools, target: &str, limit: u32) -> Result<Vec<Video>, Option<String>> {
     let output = tools
@@ -131,5 +155,16 @@ mod tests {
         let videos = parse(&page);
         assert_eq!(videos[0].channel.as_deref(), Some("Someone"));
         assert_eq!(videos[0].channel_id.as_deref(), Some("UCa"));
+    }
+
+    #[test]
+    fn tells_pictures_from_banners() {
+        let page = json!({ "thumbnails": [
+            { "url": "banner", "width": 1060, "height": 175 },
+            { "url": "banner full", "id": "banner_uncropped" },
+            { "url": "picture", "id": "avatar_uncropped" },
+        ]});
+        assert_eq!(avatar(&page).as_deref(), Some("picture"));
+        assert_eq!(avatar(&json!({ "thumbnails": [] })), None);
     }
 }

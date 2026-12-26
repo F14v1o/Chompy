@@ -10,9 +10,9 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Chompy", "width": 1280, "height": 820, "minWidth": 480, "minHeight": 420 }],
+    "windows": [{ "title": "Chompy", "width": 1280, "height": 820, "minWidth": 480, "minHeight": 420, "decorations": false }],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://i.ytimg.com https://yt3.googleusercontent.com https://yt3.ggpht.com; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://yt3.googleusercontent.com https://yt3.ggpht.com; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

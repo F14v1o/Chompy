@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   canBlur,
@@ -23,6 +24,7 @@ import Setup from "./Setup";
 import Sidebar from "./Sidebar";
 import Videos from "./Videos";
 import Watch, { type WatchTarget } from "./Watch";
+import WindowControls from "./WindowControls";
 
 export type Page =
   | { name: "home" | "search" | "playlists" | "channels" | "settings" | "legal" }
@@ -43,6 +45,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ state: "searching" });
   const [watching, setWatching] = useState<{ target: WatchTarget; queue: Video[] } | null>(null);
+  /** The video keeps playing in a corner while the pages are in use. */
+  const [mini, setMini] = useState(false);
   const [saving, setSaving] = useState<Video | null>(null);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [report, setReport] = useState<ToolReport | null>(null);
@@ -73,8 +77,22 @@ export default function App() {
   // Pictures are decoration, so a failure only means that letters stay in their place.
   const channelIds = channels?.map((channel) => channel.id).join();
   useEffect(() => {
-    if (channelIds) loadAvatars().then((found) => found && refreshChannels(), console.warn);
-  }, [channelIds, refreshChannels]);
+    if (channelIds) loadAvatars().catch(console.warn);
+  }, [channelIds]);
+  useEffect(() => {
+    // Pictures arrive in quick succession, so this collects some before it updates.
+    let timer: number | undefined;
+    const listener = listen("avatar-found", () => {
+      timer ??= window.setTimeout(() => {
+        timer = undefined;
+        refreshChannels();
+      }, 500);
+    });
+    return () => {
+      clearTimeout(timer);
+      void listener.then((unlisten) => unlisten());
+    };
+  }, [refreshChannels]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -88,10 +106,10 @@ export default function App() {
   }, [drawer]);
 
   // The page stays in place while a video plays, but hiding it loses the scroll position.
-  const isWatching = watching !== null;
+  const pageHidden = watching !== null && !mini;
   useLayoutEffect(() => {
-    if (!isWatching) window.scrollTo(0, scrollPosition.current);
-  }, [isWatching]);
+    if (!pageHidden) window.scrollTo(0, scrollPosition.current);
+  }, [pageHidden]);
 
   function navigate(target: Page) {
     latestSearch.current++;
@@ -99,14 +117,21 @@ export default function App() {
     window.scrollTo(0, 0);
     if (target.name !== "search") setQuery("");
     setDrawer(false);
-    setWatching(null);
     setVisit((visit) => visit + 1);
     setPage(target);
   }
 
   function watch(target: WatchTarget, queue: Video[] = []) {
-    if (!isWatching) scrollPosition.current = window.scrollY;
+    if (!pageHidden) scrollPosition.current = window.scrollY;
+    setMini(false);
     setWatching({ target, queue });
+  }
+
+  function leaveVideo(keepPlaying: boolean) {
+    // The video may have been put into a playlist.
+    setLibraryVersion((version) => version + 1);
+    setMini(keepPlaying);
+    if (!keepPlaying) setWatching(null);
   }
 
   async function submit(event: FormEvent) {
@@ -133,7 +158,16 @@ export default function App() {
   }
 
   // Wait for the channels, so the empty start page does not flash before the feed.
-  if (!channels) return failure && <p className="error page">{failure}</p>;
+  if (!channels) {
+    return (
+      <>
+        <header className="topbar" data-tauri-drag-region="deep">
+          <WindowControls />
+        </header>
+        {failure && <p className="error page">{failure}</p>}
+      </>
+    );
+  }
 
   const isSubscribed = (id: string) => channels.some((channel) => channel.id === id);
 
@@ -193,7 +227,7 @@ export default function App() {
       case "channel":
         return (
           <ChannelPage
-            channel={page.channel}
+            channel={channels.find((known) => known.id === page.channel.id) ?? page.channel}
             subscribed={isSubscribed(page.channel.id)}
             onChanged={refreshChannels}
             onOpen={watch}
@@ -228,17 +262,26 @@ export default function App() {
           target={watching.target}
           isSubscribed={isSubscribed}
           onChannelsChanged={refreshChannels}
-          onOpenChannel={(channel) => navigate({ name: "channel", channel })}
+          mini={mini}
+          covered={saving !== null}
+          onMini={() => leaveVideo(true)}
+          onExpand={() => watch(watching.target, watching.queue)}
+          onOpenChannel={(channel) => {
+            leaveVideo(true);
+            navigate({ name: "channel", channel });
+          }}
           onPrevious={neighbour(-1)}
           onNext={neighbour(1)}
-          onBack={() => {
-            setLibraryVersion((version) => version + 1);
-            setWatching(null);
-          }}
+          onBack={() => leaveVideo(false)}
         />
       )}
-      <div className="shell" data-sidebar={expanded ? "open" : "closed"} hidden={isWatching}>
-        <header className="topbar glass">
+      <div
+        className="shell"
+        data-sidebar={expanded ? "open" : "closed"}
+        data-mini={mini && watching !== null}
+        hidden={pageHidden}
+      >
+        <header className="topbar glass" data-tauri-drag-region="deep">
           <div className="brand">
             <button
               type="button"
@@ -283,6 +326,7 @@ export default function App() {
               <Icon name="search" />
             </button>
           </form>
+          <WindowControls />
         </header>
 
         {narrow && drawer && <div className="backdrop" onClick={() => setDrawer(false)} />}

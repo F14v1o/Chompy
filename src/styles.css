@@ -14,7 +14,7 @@
   --glass: light-dark(rgb(255 255 255 / 0.66), rgb(14 16 24 / 0.58));
   --glass-edge: light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.16));
   --topbar: 64px;
-  --sidebar: 76px;
+  --sidebar: 72px;
   font: 16px/1.45 "Figtree Variable", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -99,7 +99,7 @@ option { color: light-dark(#0b0f1a, #f4f6fb); background: light-dark(#fff, #1214
 
 /* Frame */
 
-.shell[data-sidebar="open"] { --sidebar: 256px; }
+.shell[data-sidebar="open"] { --sidebar: 252px; }
 
 .topbar {
   position: fixed;
@@ -110,13 +110,18 @@ option { color: light-dark(#0b0f1a, #f4f6fb); background: light-dark(#fff, #1214
   align-items: center;
   gap: 16px;
   height: var(--topbar);
-  padding: 0 16px;
+  padding: 0 12px 0 16px;
   border-width: 0 0 1px;
   box-shadow: none;
 }
 .brand { display: flex; align-items: center; gap: 8px; }
 .home { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: inherit; background: none; }
 .home:hover:enabled { background: none; }
+
+.window-controls { display: flex; gap: 4px; grid-column: -2; margin-left: auto; }
+.window-controls button { padding: 6px; color: var(--muted); background: none; border: 0; }
+.window-controls button:hover:enabled { color: var(--text); background: var(--fill-hover); }
+.window-controls button:last-child:hover:enabled { color: #fff; background: #c4312a; }
 
 /* The logo is a mask, so it takes the accent colour of the current theme.
    The small version has thicker lines. */
@@ -138,16 +143,17 @@ option { color: light-dark(#0b0f1a, #f4f6fb); background: light-dark(#fff, #1214
 .sidebar {
   position: fixed;
   z-index: 2;
-  top: calc(var(--topbar) + 12px);
-  bottom: 12px;
-  left: 12px;
+  top: var(--topbar);
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: calc(var(--sidebar) - 12px);
-  padding: 8px;
+  width: var(--sidebar);
+  padding: 12px;
   overflow: hidden;
-  border-radius: 22px;
+  border-width: 0 1px 0 0;
+  box-shadow: none;
   transition: width 0.2s;
 }
 .entry {
@@ -297,7 +303,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 /* Watching */
 
 .watch { display: flex; flex-direction: column; height: 100vh; }
-.watchbar { padding: 8px 12px; }
+.watchbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.watchbar .back { align-self: auto; height: 38px; }
+.watchbar .back:not(:first-child) { padding: 6px 12px; }
 
 .stage {
   display: flex;
@@ -312,6 +320,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   color: #f4f6fb;
   background: #000;
 }
+/* The video lies on top of the page, so this keeps the window edges reachable for resizing. */
+.watch:not(.fullscreen, .mini) .stage { margin: 0 6px; }
 
 .controls { padding: 2px 16px 6px; background: var(--bg); }
 .buttons { display: flex; align-items: center; gap: 2px; }
@@ -359,16 +369,23 @@ input[type="range"]::-webkit-slider-thumb {
 .about .link { color: inherit; text-decoration: none; }
 .about .link:hover { text-decoration: underline; }
 
+/* In a corner of the page. The dialog layer and the bars stay above it, the video itself does not. */
+.mini { position: fixed; right: 16px; bottom: 16px; z-index: 2; width: min(380px, 100vw - 284px); height: auto; padding: 6px; border-radius: 16px; }
+.mini .stage { flex: none; aspect-ratio: 16 / 9; padding: 8px; font-size: 14px; }
+.mini-bar { display: flex; align-items: center; gap: 2px; padding-top: 6px; }
+.mini-bar .title { display: block; flex: 1; min-width: 0; margin: 0 6px; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.shell[data-mini="true"] .page { padding-bottom: 320px; }
+
 .fullscreen .controls { position: fixed; right: 0; bottom: 0; left: 0; }
 .fullscreen .stage { position: fixed; inset: 0; }
 
 /* Narrow windows: the sidebar disappears and slides over the page on demand. */
 
 @media (max-width: 860px) {
-  .topbar { grid-template-columns: auto minmax(0, 1fr); padding: 0 10px; }
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 0 10px; }
   .page { margin-left: 0; padding-right: 16px; padding-left: 16px; }
-  .sidebar { width: 256px; transition: translate 0.2s, visibility 0.2s; }
-  [data-sidebar="closed"] .sidebar { visibility: hidden; translate: calc(-100% - 12px); }
+  .sidebar { width: 252px; transition: translate 0.2s, visibility 0.2s; }
+  [data-sidebar="closed"] .sidebar { visibility: hidden; translate: -100%; }
   .backdrop { position: fixed; inset: 0; z-index: 2; background: rgb(0 0 0 / 0.4); }
 }
 @media (max-width: 560px) {

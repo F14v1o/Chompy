@@ -4,11 +4,12 @@ import Videos from "./Videos";
 
 /** The channel picture, or the first letter until there is one. */
 export function Avatar({ channel }: { channel: Channel }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null);
+  const { avatar } = channel;
   return (
     <span className="avatar" aria-hidden="true">
-      {channel.avatar && !broken ? (
-        <img src={channel.avatar} alt="" loading="lazy" onError={() => setBroken(true)} />
+      {avatar && avatar !== broken ? (
+        <img src={avatar} alt="" loading="lazy" onError={() => setBroken(avatar)} />
       ) : (
         ([...channel.name.trim()][0] ?? "?").toUpperCase()
       )}

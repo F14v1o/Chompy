@@ -9,6 +9,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.23.1"
 csv = "1.4.0"
 roxmltree = "0.20"
 rusqlite = { version = "0.32", features = ["bundled"] }

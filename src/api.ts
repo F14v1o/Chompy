@@ -48,7 +48,8 @@ export const searchVideos = (query: string) => invoke<Video[]>("search_videos", 
 export const listChannels = () => invoke<Channel[]>("channels");
 export const subscribe = (channel: Channel) => invoke("subscribe", { channel });
 export const unsubscribe = (id: string) => invoke("unsubscribe", { id });
-export const loadAvatars = () => invoke<boolean>("load_avatars");
+/** Looks up missing channel pictures. Each one found sends "avatar-found". */
+export const loadAvatars = () => invoke("load_avatars");
 /** Videos that are already known, of one or all subscriptions. */
 export const loadFeed = (channel?: string) => invoke<Video[]>("feed", { channel });
 export const loadChannel = (id: string) => invoke<Video[]>("channel_videos", { id });

@@ -15,6 +15,7 @@ import Controls, { type Playback } from "./Controls";
 import Icon from "./Icons";
 import { SavePanel } from "./Save";
 import { useStored } from "./settings";
+import WindowControls from "./WindowControls";
 
 /** Everything but the ID is unknown at first when a link was pasted. */
 export type WatchTarget = {
@@ -42,12 +43,18 @@ type Props = {
   onPrevious?: () => void;
   onNext?: () => void;
   onBack: () => void;
+  /** Whether the video plays in a corner of the page. */
+  mini: boolean;
+  /** Whether a dialog needs the space. The video would lie on top of it. */
+  covered: boolean;
+  onMini: () => void;
+  onExpand: () => void;
 };
 
 const HIDE_CONTROLS_AFTER = 2500;
 
 export default function Watch(props: Props) {
-  const { target, onBack } = props;
+  const { target, mini, covered, onBack, onMini, onExpand } = props;
   const [status, setStatus] = useState<PlayerStatus>({ state: "loading" });
   const [playback, setPlayback] = useState<Playback>({});
   const [details, setDetails] = useState<Details | null>(null);
@@ -61,6 +68,8 @@ export default function Watch(props: Props) {
   const bar = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>(undefined);
   const speed = playback.speed ?? 1;
+  // Clicks on the video arrive through listeners that are set up only once.
+  const onDoubleClick = useRef<() => void>(undefined);
 
   const start = useCallback(
     async (maxHeight: number, seconds: number) => {
@@ -79,6 +88,10 @@ export default function Watch(props: Props) {
     await appWindow.setFullscreen(!(await appWindow.isFullscreen()));
   }, []);
 
+  useEffect(() => {
+    onDoubleClick.current = mini ? onExpand : () => void toggleFullscreen();
+  });
+
   const showControls = useCallback(() => {
     setControlsVisible(true);
     clearTimeout(hideTimer.current);
@@ -95,7 +108,7 @@ export default function Watch(props: Props) {
       }),
       listen<string>("player-message", async ({ payload }) => {
         if (payload === "mouse") showControls();
-        if (payload === "fullscreen") void toggleFullscreen();
+        if (payload === "fullscreen") onDoubleClick.current?.();
         if (payload === "escape") void getCurrentWindow().setFullscreen(false);
       }),
       // Fullscreen can also end through the window manager.
@@ -119,7 +132,8 @@ export default function Watch(props: Props) {
   }, [playback.volume, setVolume]);
 
   // The video is a native window on top of the page, so it has to follow the layout.
-  const videoVisible = status.state === "ready";
+  const ready = status.state === "ready";
+  const videoVisible = ready && !covered;
   useLayoutEffect(() => {
     const element = stage.current!;
     const update = () => {
@@ -142,10 +156,17 @@ export default function Watch(props: Props) {
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [videoVisible, fullscreen, controlsVisible]);
+    // In the corner, the window can move the video without resizing it.
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [videoVisible, fullscreen, controlsVisible, mini]);
 
   useEffect(() => {
+    // The keys belong to the page while the video plays in a corner.
+    if (mini) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLSelectElement) return;
@@ -157,6 +178,7 @@ export default function Watch(props: Props) {
         l: () => control({ type: "seekBy", seconds: 10 }),
         m: () => control({ type: "toggleMute" }),
         f: () => void toggleFullscreen(),
+        i: () => !fullscreen && onMini(),
         ArrowLeft: () => control({ type: "seekBy", seconds: -5 }),
         ArrowRight: () => control({ type: "seekBy", seconds: 5 }),
         ArrowUp: () => control({ type: "volume", value: volume + 5 }),
@@ -173,7 +195,7 @@ export default function Watch(props: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen, volume, onBack, showControls, toggleFullscreen]);
+  }, [mini, fullscreen, volume, onBack, onMini, showControls, toggleFullscreen]);
 
   // Imported videos can lack details until they are loaded.
   const title = target.title || details?.title;
@@ -182,13 +204,26 @@ export default function Watch(props: Props) {
   const channel = channelName && channelId ? { id: channelId, name: channelName } : null;
   const published = details?.published ?? target.published ?? null;
 
+  const layout = mini ? "watch mini glass" : fullscreen ? "watch fullscreen" : "watch";
+  const paused = playback.pause === true || playback["eof-reached"] === true;
+
   return (
-    <main className={fullscreen ? "watch fullscreen" : "watch"} onMouseMove={showControls}>
-      {!fullscreen && (
-        <div className="watchbar">
+    <main className={layout} aria-label="Video" onMouseMove={showControls}>
+      {!fullscreen && !mini && (
+        <div className="watchbar" data-tauri-drag-region="deep">
           <button type="button" className="back" onClick={onBack}>
             <Icon name="back" /> Back
           </button>
+          <button
+            type="button"
+            className="back"
+            title="Mini player (I)"
+            aria-label="Mini player"
+            onClick={onMini}
+          >
+            <Icon name="mini" />
+          </button>
+          <WindowControls />
         </div>
       )}
       <div className="stage" ref={stage}>
@@ -202,21 +237,60 @@ export default function Watch(props: Props) {
           </>
         )}
       </div>
-      <Controls
-        ref={bar}
-        playback={playback}
-        ready={videoVisible}
-        quality={quality}
-        fullscreen={fullscreen}
-        onPrevious={props.onPrevious}
-        onNext={props.onNext}
-        onQuality={(height) => {
-          setQuality(height);
-          void start(height, playback["time-pos"] ?? 0);
-        }}
-        onFullscreen={() => void toggleFullscreen()}
-      />
-      {!fullscreen && (
+      {mini && (
+        <div className="mini-bar">
+          <button
+            type="button"
+            className="round"
+            aria-label={paused ? "Play" : "Pause"}
+            disabled={!ready}
+            onClick={() => {
+              if (playback["eof-reached"]) control({ type: "seekTo", seconds: 0 });
+              if (!playback["eof-reached"] || playback.pause) control({ type: "togglePause" });
+            }}
+          >
+            <Icon name={paused ? "play" : "pause"} />
+          </button>
+          <span className="title" title={title ?? undefined}>
+            {title}
+          </span>
+          <button
+            type="button"
+            className="round"
+            title="Expand"
+            aria-label="Expand"
+            onClick={onExpand}
+          >
+            <Icon name="expand" />
+          </button>
+          <button
+            type="button"
+            className="round"
+            title="Close video"
+            aria-label="Close video"
+            onClick={onBack}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      {!mini && (
+        <Controls
+          ref={bar}
+          playback={playback}
+          ready={ready}
+          quality={quality}
+          fullscreen={fullscreen}
+          onPrevious={props.onPrevious}
+          onNext={props.onNext}
+          onQuality={(height) => {
+            setQuality(height);
+            void start(height, playback["time-pos"] ?? 0);
+          }}
+          onFullscreen={() => void toggleFullscreen()}
+        />
+      )}
+      {!fullscreen && !mini && (
         <div className="about">
           <div className="heading">
             <h1>{title ?? "\u00a0"}</h1>

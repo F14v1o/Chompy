@@ -54,7 +54,7 @@ const MIGRATIONS: [&str; 2] = [
 pub struct Channel {
     pub id: String,
     pub name: String,
-    /// Address of the channel picture, once it is known.
+    /// The channel picture as a data address, once it is known.
     #[serde(default)]
     pub avatar: Option<String>,
 }

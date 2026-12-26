@@ -120,10 +120,13 @@ fn channel_videos(library: State<Library>, id: &str) -> Result<Vec<Video>, Strin
     Ok(videos)
 }
 
-/// Looks up missing channel pictures. Returns whether it found any.
+/// Looks up missing channel pictures and reports each one it finds.
 #[tauri::command(async)]
-fn load_avatars(library: State<Library>) -> Result<bool, String> {
-    details::load_avatars(&library).map_err(database_error)
+fn load_avatars(app: AppHandle, library: State<Library>) -> Result<(), String> {
+    details::load_avatars(&library, || {
+        let _ = app.emit("avatar-found", ());
+    })
+    .map_err(database_error)
 }
 
 fn playlist_error(error: rusqlite::Error) -> String {
