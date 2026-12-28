@@ -113,7 +113,7 @@ Once, before the first release:
 
 For every version:
 
-1. Raise the version in `package.json` and commit it.
+1. Run the workflow "Check signing keys" once after changing a key. Raise the version in `package.json` and commit it.
 2. Push a matching tag, for example `v0.2.0`. GitHub Actions creates a draft release with signed packages.
 3. Check the draft and publish it. Installed copies find it within six hours. They can only read it if the repository is public.
 

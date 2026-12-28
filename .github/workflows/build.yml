@@ -17,6 +17,11 @@ permissions:
   contents: read
 
 jobs:
+  keys:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/check-keys.yml
+    secrets: inherit
+
   ffmpeg:
     name: ffmpeg for Windows
     runs-on: ubuntu-24.04
@@ -41,7 +46,9 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: ffmpeg
+    needs: [keys, ffmpeg]
+    # The keys are only checked for a release, so that job may be skipped.
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +127,7 @@ jobs:
           path: packages
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && needs.build.result == 'success'
     needs: build
     name: Draft release
     runs-on: ubuntu-24.04
