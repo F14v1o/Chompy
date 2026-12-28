@@ -108,7 +108,7 @@ GitHub Actions builds the packages on every push to `main`. They are listed unde
 
 Once, before the first release:
 
-1. Run `npx tauri signer generate -w chompy.key` and keep the file and its password safe. Without them, installed copies can never be updated again. Do not commit the key.
+1. Run `npx @tauri-apps/cli signer generate -w ~/chompy.key` and keep the file and its password safe. Without them, installed copies can never be updated again. Do not commit the key.
 2. In the repository settings under "Secrets and variables", "Actions", add the secrets `TAURI_SIGNING_PRIVATE_KEY` (content of `chompy.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variable `UPDATE_PUBLIC_KEY` (content of `chompy.key.pub`).
 
 For every version:
