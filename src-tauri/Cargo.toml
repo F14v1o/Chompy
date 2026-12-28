@@ -1,7 +1,8 @@
 [package]
 name = "chompy"
 version = "0.1.0"
-description = "Lightweight, distraction-free video player"
+description = "Lightweight, calm video player"
+license = "GPL-3.0-only"
 authors = ["F14v1o"]
 edition = "2021"
 

@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "programs/": "programs/",
-      "../licenses/": "licenses/"
+      "../licenses/": "licenses/",
+      "../LICENSE": "LICENSE"
     },
     "linux": {
       "deb": {

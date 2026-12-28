@@ -2,7 +2,7 @@
 
 # Chompy
 
-Lightweight, distraction-free video player for Windows and Linux. No account, no ads, no Shorts.
+Lightweight, calm video player for Windows and Linux. No account needed, no Shorts.
 
 Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no comments, no suggestions, no autoplay.
 
@@ -11,7 +11,7 @@ Search or paste a link, and the video plays inside the app. Nothing else is show
 - **Playlists:** Save videos with the plus on a thumbnail or below the player.
 - **Import:** Bring your subscriptions and playlists with you, using the ZIP file from Google Takeout. The export contains no video titles, so Chompy looks them up when you open a playlist.
 - **Recommendations:** Off by default. When turned on in Settings, Home gets a second list with videos related to what you watch and search. The history for this stays on your computer.
-- **Downloads and own videos:** Save videos to the folder `Chompy` inside your videos folder. Your own files show up in the app as soon as they are in there. Only download videos when you have the right to do so.
+- **Own videos:** Put your own files into the folder `Chompy` inside your videos folder, and they show up in the app.
 - **Watch together:** Up to five people watch in sync with a code of nine characters. One person leads, and others can ask to take over. It also works with your own videos.
 - **Profile:** A name and picture that are stored on your computer and only shown to people you watch together with.
 - **Updates:** Chompy tells you about new versions and installs them when you want. This can be turned off.
@@ -128,6 +128,19 @@ Subscriptions, playlists and history stay on your computer, in a single file:
 
 Watching together connects the computers directly where possible, and through public relays of the [iroh](https://www.iroh.computer) project otherwise. The connection is end-to-end encrypted. The people in a session can find out each other's IP address, so only share the code with people you trust.
 
+## Free of charge
+
+Chompy is a free hobby project. It costs nothing, contains nothing to buy, and does not accept donations or payments.
+
 ## Legal
 
-Chompy is an independent, unofficial project. It is not affiliated with, endorsed by or reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC. The app does not store or distribute any videos itself. All content belongs to its respective rights holders. Users are responsible for complying with applicable law and the terms of the services they use. The programs that come with the app are listed in [licenses](licenses/README.md). The software is provided without warranty of any kind.
+- **Unaffiliated:** Chompy is an independent, unofficial project. It is not affiliated with, endorsed by or reviewed by Google LLC or YouTube. YouTube is a trademark of Google LLC. The project claims no rights to that name, to the service or to any videos.
+- **Content:** The app does not come with any videos and does not publish any. All content belongs to its respective rights holders. Only save videos when you have the right to do so.
+- **Your responsibility:** You use the app at your own risk. You are responsible for complying with applicable law and the terms of the services you use.
+- **No warranty:** The software is provided as is, without warranty of any kind. To the extent permitted by law, the author is not liable for damages that arise from its use.
+
+## License
+
+Copyright (C) 2026 F14v1o
+
+The code of Chompy is available under the [GNU General Public License, version 3](LICENSE). The programs that come with the finished packages have their own licenses, which are listed in [licenses](licenses/README.md).

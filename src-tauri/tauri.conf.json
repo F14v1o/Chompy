@@ -29,7 +29,9 @@
     "targets": ["nsis", "appimage", "deb", "rpm"],
     "publisher": "F14v1o",
     "category": "Video",
-    "shortDescription": "Lightweight, distraction-free video player",
+    "shortDescription": "Lightweight, calm video player",
+    "license": "GPL-3.0-only",
+    "copyright": "Copyright (C) 2026 F14v1o",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
