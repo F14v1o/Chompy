@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import {
@@ -20,6 +21,7 @@ import {
 import { useAway } from "./away";
 import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
+import LargeSong from "./LargeSong";
 import { OVERLAY_PLACE, type OverlayCommand, type OverlayState } from "./overlayState";
 import { targetKey, togglePlay, usePlayer, type Target } from "./player";
 import { Cover, songKey } from "./Songs";
@@ -48,6 +50,9 @@ type Props = {
   together: ReactNode;
   similar: boolean;
   onSimilar: (on: boolean) => void;
+  /** Whether the song fills the window, above the bar. */
+  large: boolean;
+  onLarge: (large: boolean) => void;
   queueOpen: boolean;
   onQueue: (open: boolean) => void;
   /** Missing at the ends of the queue. */
@@ -66,7 +71,7 @@ const RESTART_AFTER = 4;
 
 /** Plays songs in a bar below the page, whichever tab is open. */
 export default function MusicPlayer(props: Props) {
-  const { target, queue, overlay, locked, queueOpen, onNext, onPrevious } = props;
+  const { target, queue, overlay, locked, large, queueOpen, onNext, onPrevious } = props;
   const player = usePlayer(target, "music");
   const { status, playback, details, volume, paused, start, reset, whenReady } = player;
   const ready = status.state === "ready";
@@ -180,6 +185,8 @@ export default function MusicPlayer(props: Props) {
   };
   const latest = useRef(commands);
   useEffect(() => void (latest.current = commands));
+  const setLarge = useRef<(large?: boolean) => void>(undefined);
+  useEffect(() => void (setLarge.current = (wanted = !large) => props.onLarge(wanted)));
   useEffect(() => {
     const listener = listen<OverlayCommand>("overlay-command", ({ payload }) =>
       latest.current[payload]?.(),
@@ -191,6 +198,9 @@ export default function MusicPlayer(props: Props) {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       const { target } = event;
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        return setLarge.current?.(false);
+      }
       if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return;
       if (document.querySelector("dialog[open]")) return;
       const actions: Record<string, () => void> = {
@@ -198,6 +208,7 @@ export default function MusicPlayer(props: Props) {
         j: () => control({ type: "seekBy", seconds: -10 }),
         l: () => control({ type: "seekBy", seconds: 10 }),
         m: () => control({ type: "toggleMute" }),
+        f: () => setLarge.current?.(),
         N: () => latest.current.next(),
         P: () => latest.current.previous(),
       };
@@ -212,13 +223,39 @@ export default function MusicPlayer(props: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const largeLabel = large ? "Close the large view" : "Large view";
+  function toggleLarge(event: MouseEvent<HTMLElement>) {
+    // After a click, the space bar should pause the song instead of pressing this again.
+    if (event.detail > 0) event.currentTarget.blur();
+    props.onLarge(!large);
+  }
+
   const heard = playback.mute ? 0 : volume;
   const fill = (share: number) => ({ "--value": `${share * 100}%`, "--buffered": "0%" });
   return (
     <>
+      {large && (
+        <LargeSong
+          key={key}
+          song={target}
+          title={title}
+          artist={artist}
+          beside={queueOpen}
+          onArtist={props.onArtist}
+        />
+      )}
       <section className="music-bar glass" aria-label="Music player">
         <div className="now">
-          <Cover key={key} song={target} size={120} />
+          <button
+            type="button"
+            className="enlarge"
+            title={`${largeLabel} (F)`}
+            aria-label={largeLabel}
+            onClick={toggleLarge}
+          >
+            <Cover key={key} song={target} size={120} />
+            <Icon name={large ? "down" : "up"} />
+          </button>
           <div className="text">
             <span className="title" title={title}>
               {title}
@@ -300,6 +337,16 @@ export default function MusicPlayer(props: Props) {
         </div>
 
         <div className="extras">
+          <button
+            type="button"
+            className="round"
+            title={`${largeLabel} (F)`}
+            aria-label={largeLabel}
+            aria-pressed={large}
+            onClick={toggleLarge}
+          >
+            <Icon name="expand" />
+          </button>
           <button
             type="button"
             className="round"

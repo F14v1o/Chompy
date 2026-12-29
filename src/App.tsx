@@ -163,6 +163,8 @@ export default function App() {
   const [overlay, setOverlay] = useStored<"on" | "off">("overlay", "off");
   const [background, setBackground] = useStored<"on" | "off">("overlay-background", "off");
   const [queueOpen, setQueueOpen] = useState(false);
+  /** Whether the current song fills the window. Only the layout for music does that. */
+  const [large, setLarge] = useState(false);
 
   // Wide windows make room for the sidebar. In narrow ones it covers the page.
   const narrow = useMediaQuery("(max-width: 860px)");
@@ -242,11 +244,19 @@ export default function App() {
   const song = playing?.mode === "music" ? playing : null;
   /** The video keeps playing in a corner while pages or other tabs are in use. */
   const mini = video !== null && (video.mini || video.tab !== tab.id);
-  // The page stays in place while a video plays, but hiding it loses the scroll position.
-  const pageHidden = video !== null && !mini;
+  // The page stays in place behind a video or the large view of a song, but hiding it
+  // loses the scroll position.
+  const watching = video !== null && !mini;
+  const listening = large && song !== null && mode === "music";
+  const pageHidden = watching || listening;
   useLayoutEffect(() => {
     if (!pageHidden) window.scrollTo(0, scrollPositions.current.get(tab.id) ?? 0);
   }, [pageHidden, tab.id]);
+  // The next song after a break starts in the bar again.
+  const hasSong = song !== null;
+  useEffect(() => {
+    if (!hasSong) setLarge(false);
+  }, [hasSong]);
 
   // Follows what the leader shows. Leading starts with what is already playing.
   const shared = room.media;
@@ -274,6 +284,7 @@ export default function App() {
   }
 
   function select(id: number) {
+    setLarge(false);
     if (id === tab.id) return;
     keepScrollPosition();
     setDrawer(false);
@@ -283,6 +294,7 @@ export default function App() {
   function openTab(mode: Mode, page?: Page) {
     const opened = newTab(mode, page);
     keepScrollPosition();
+    setLarge(false);
     setDrawer(false);
     setTabs((tabs) => [...tabs, opened]);
     setActive(opened.id);
@@ -306,6 +318,7 @@ export default function App() {
     const index = tabs.findIndex((tab) => tab.id === id);
     if (tabs.length === 1) return navigate({ name: "home" });
     if (id === tab.id) {
+      setLarge(false);
       // Stays among tabs of the same kind where possible.
       const others = tabs.filter((other) => other.id !== id);
       const alike = others.filter((other) => other.mode === tab.mode);
@@ -327,11 +340,21 @@ export default function App() {
     scrollPositions.current.set(tab.id, 0);
     window.scrollTo(0, 0);
     setDrawer(false);
+    setLarge(false);
     change(tab.id, {
       page: target,
       visit: tab.visit + 1,
       ...(target.name !== "search" && { query: "" }),
     });
+  }
+
+  function showLarge(wanted: boolean) {
+    if (wanted) {
+      keepScrollPosition();
+      switchMode("music");
+      setDrawer(false);
+    }
+    setLarge(wanted);
   }
 
   function share(target: Target | null, mode: Mode) {
@@ -717,7 +740,11 @@ export default function App() {
         onClose={closeTab}
         onNew={() => openTab(mode)}
       >
-        {pageHidden ? (
+        {listening ? (
+          <button type="button" className="back" onClick={() => setLarge(false)}>
+            <Icon name="back" /> Back
+          </button>
+        ) : watching ? (
           <>
             <button type="button" className="back" onClick={() => leaveVideo(false)}>
               <Icon name="back" /> Back
@@ -867,6 +894,8 @@ export default function App() {
           together={inSession && <SessionBar session={session} />}
           similar={similar === "on"}
           onSimilar={changeSimilar}
+          large={listening}
+          onLarge={showLarge}
           queueOpen={queueOpen}
           onQueue={setQueueOpen}
           onPrevious={nextSong(-1)}

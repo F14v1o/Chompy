@@ -53,6 +53,7 @@ Everything the app needs is included or installed along with it. On first start,
 
 The switch at the top of the sidebar changes to a layout for songs, with covers, a queue and a player along the bottom. Only the sound is loaded.
 
+- **Large view:** Click the cover in the player to see the song in large, with a still picture and never a video. The player and the queue stay in reach.
 - **Shared and separate:** Your channels are the same in both. Playlists, recommendations and own files are separate. When you save a video in Chompy, it asks where the video belongs. Whole playlists can be moved from one to the other.
 - **Similar songs:** When the queue ends, songs like the last one follow. This can be turned off in Settings.
 - **Floating mini player:** Off by default. When turned on in Settings, a small player stays on top of other windows while Chompy is minimized, or whenever you use another window. It grows a little under the pointer and then lets you skip, seek and return to the app. It stays where you drag it.
@@ -69,8 +70,9 @@ The switch at the top of the sidebar changes to a layout for songs, with covers,
 | Up, Down | Volume |
 | M | Mute |
 | F or double-click | Full screen |
+| F in ChompyMusic | Large view of the song |
 | I | Mini player |
-| Esc | Leave full screen, then go back |
+| Esc | Leave full screen or the large view, then go back |
 | Shift+P, Shift+N | Previous or next song |
 | Ctrl+T, Ctrl+W | New tab, close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |

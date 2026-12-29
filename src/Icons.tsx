@@ -16,6 +16,8 @@ const SOLID = {
 /** Outlines, used everywhere else. */
 const OUTLINE = {
   back: "M14.5 6l-6 6 6 6",
+  up: "M6 14.5l6-6 6 6",
+  down: "M6 9.5l6 6 6-6",
   menu: "M4 7h16M4 12h16M4 17h16",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3 20 20",
   close: "M6 6l12 12M18 6 6 18",

@@ -500,6 +500,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 }
 .now { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .now .cover { width: 56px; border-radius: 10px; }
+.enlarge, .enlarge:hover:enabled { position: relative; flex: none; padding: 0; color: #fff; background: none; border: 0; border-radius: 10px; }
+.enlarge > svg { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: 14px; background: rgb(0 0 0 / 0.55); border-radius: inherit; opacity: 0; transition: opacity 0.15s; }
+.enlarge:hover > svg, .enlarge:focus-visible > svg { opacity: 1; }
 .now .text { display: grid; justify-items: start; min-width: 0; margin: 0 4px; }
 .now .title { display: block; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; }
 .now .error { max-width: 100%; color: var(--error); }
@@ -515,6 +518,47 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .progress .time { min-width: 38px; margin: 0; font-size: 13px; text-align: center; color: var(--muted); }
 .extras { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
 .extras [aria-pressed="true"] { background: var(--selected); }
+
+/* The current song in large. The bar and the queue stay in reach. */
+.large-song {
+  position: fixed;
+  z-index: 1;
+  inset: var(--titlebar) 0 86px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  max-width: none;
+  padding: 24px;
+  overflow: hidden;
+  isolation: isolate;
+  text-align: center;
+  background: var(--bg);
+  /* What the picture may use of the height. The rest is for the bars and the text. */
+  --room: calc(100vh - var(--titlebar) - 86px - 190px);
+}
+.large-song.beside { right: 330px; }
+/* The small picture, blurred into a glow. It never moves, so it is drawn only once. */
+.large-song .glow { position: absolute; z-index: -1; inset: -80px; background: center / cover no-repeat; box-shadow: inset 0 0 0 100vmax light-dark(rgb(255 255 255 / 0.8), rgb(0 0 0 / 0.68)); filter: blur(60px) saturate(1.4); }
+:root[data-blur="off"] .large-song .glow { background: radial-gradient(closest-side, var(--accent), transparent) !important; box-shadow: none; filter: none; opacity: 0.22; }
+.large-song .art { position: relative; display: grid; flex: none; place-items: center; width: min(100%, 620px, var(--room)); aspect-ratio: 1; overflow: hidden; color: var(--muted); background: var(--fill) center / cover no-repeat; border-radius: 24px; box-shadow: 0 24px 70px rgb(0 0 0 / 0.35); }
+.large-song .art.wide { width: min(100%, 960px, var(--room) * 16 / 9); aspect-ratio: 16 / 9; }
+.large-song .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.large-song .art svg { width: 35%; height: 35%; }
+.large-song .art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.large-song .text { display: grid; justify-items: center; gap: 6px; min-width: 0; max-width: min(100%, 760px); }
+.large-song h1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 30px; overflow-wrap: anywhere; }
+.large-song .artist { font-size: 18px; color: var(--text); }
+
+/* Low windows: the text moves beside the picture. */
+@media (max-height: 600px) {
+  .large-song { flex-direction: row; --room: calc(100vh - var(--titlebar) - 86px - 48px); }
+  .large-song .art { width: min(50%, var(--room)); }
+  .large-song .art.wide { width: min(50%, var(--room) * 16 / 9); }
+  .large-song .text { justify-items: start; text-align: left; }
+  .large-song h1 { font-size: 24px; }
+}
 
 .queue {
   position: fixed;
@@ -631,6 +675,11 @@ input[type="range"]::-webkit-slider-thumb {
 .fullscreen .controls { position: fixed; right: 0; bottom: 0; left: 0; }
 .fullscreen .stage { position: fixed; inset: 0; }
 
+/* The buttons of the player need their space before the position does. */
+@media (max-width: 1100px) {
+  .music-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content; }
+}
+
 /* Narrow windows: the sidebar disappears and slides over the page on demand. */
 
 @media (max-width: 860px) {
@@ -643,6 +692,7 @@ input[type="range"]::-webkit-slider-thumb {
   .page { margin-left: 0; padding-right: 16px; padding-left: 16px; }
   .music-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 12px; padding: 0 12px; }
   .extras .volume { display: none; }
+  .large-song.beside { right: 0; }
   .sidebar { z-index: 3; }
   .sidebar { width: 252px; transition: translate 0.2s, visibility 0.2s; }
   [data-sidebar="closed"] .sidebar { visibility: hidden; translate: -100%; }
