@@ -40,7 +40,8 @@ mpv --no-config --ovc=mpeg4 --o="$HOME/Videos/Chompy/Test clip.mp4" \
     "av://lavfi:testsrc=duration=120:size=1280x720:rate=30" >/dev/null
 mpv --no-config --o="$HOME/Videos/Chompy/Music/Test song.m4a" \
     "av://lavfi:sine=duration=300" >/dev/null
-Xvfb :9 -screen 0 1280x820x24 >/dev/null 2>&1 &
+# Some versions report a monitor of this size, whatever they are told.
+Xvfb :9 -screen 0 1280x1024x24 >/dev/null 2>&1 &
 sleep 1
 openbox >/dev/null 2>&1 &
 (cd /test && python3 -m http.server 8899 --bind 127.0.0.1 >/dev/null 2>&1) &
@@ -122,12 +123,13 @@ sleep 6
 eval "$(xdotool getwindowgeometry --shell "$(player)")"
 xdotool mousemove $((X + 140)) $((Y + 45))
 sleep 1
+echo "The floating player is at $X, $Y on a screen of $(xdotool getdisplaygeometry)"
 before=$(colors player)
 click $((X + 190)) $((Y + 77))
 sleep 2
 after=$(colors player-seek)
 echo "Colors of the floating player: $before, after seeking $after"
-[ "$after" -gt $((before / 2)) ] || fail "The floating player is not drawn completely."
+[ "$before" -gt 20 ] && [ "$after" -gt $((before / 2)) ] || fail "The floating player is not drawn completely."
 click $((X + 264)) $((Y + 27))
 sleep 3
 shot opened
