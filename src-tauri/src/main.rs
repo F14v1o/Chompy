@@ -1,6 +1,7 @@
 // Prevents an extra console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod comments;
 mod company;
 mod details;
 mod downloads;
@@ -26,6 +27,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use comments::Page;
 use company::{Company, View};
 use downloads::{Download, Downloads};
 use files::{Folder, LocalVideo};
@@ -79,6 +81,16 @@ fn video_id(link: &str) -> Result<String, &'static str> {
 #[tauri::command(async)]
 fn search_videos(query: &str) -> Result<Vec<Video>, String> {
     videos::search(query)
+}
+
+/// The first comments of a video, or the part that a token stands for.
+#[tauri::command(async)]
+fn comments(id: &str, token: Option<String>) -> Result<Page, String> {
+    match token {
+        Some(token) => comments::more(&token),
+        None if link::is_video_id(id) => comments::first(id),
+        None => Err("This is not a valid video.".into()),
+    }
 }
 
 /// Plays a file from the video folder, an own video of somebody else in the
@@ -527,6 +539,7 @@ fn main() {
             install_update,
             video_id,
             search_videos,
+            comments,
             play,
             stop,
             control,
