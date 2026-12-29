@@ -1,5 +1,4 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   closeOverlay,
@@ -11,6 +10,7 @@ import {
   type Place,
   type Video,
 } from "./api";
+import { useAway } from "./away";
 import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
 import { OVERLAY_PLACE, type OverlayCommand, type OverlayState } from "./overlayState";
@@ -31,8 +31,10 @@ type Props = {
   queue: Target[];
   /** Whether this song may count for recommendations. */
   remember: boolean;
-  /** Whether the small player floats above other windows. */
+  /** Whether the small player floats above other windows once Chompy is minimized. */
   overlay: boolean;
+  /** Whether it also does while another window is in use. */
+  overlayInBackground: boolean;
   /** Whether somebody else controls the song. */
   locked: boolean;
   /** Shown above the queue while listening together. */
@@ -123,23 +125,21 @@ export default function MusicPlayer(props: Props) {
   }
   const canGoOn = !locked && Boolean(onNext);
 
-  // The small player only appears while another window is in use.
-  const [focused, setFocused] = useState(true);
-  useEffect(() => {
-    const appWindow = getCurrentWindow();
-    void appWindow.isFocused().then(setFocused);
-    const listener = appWindow.onFocusChanged(({ payload }) => setFocused(payload));
-    return () => void listener.then((unlisten) => unlisten());
-  }, []);
+  const [away, comeBack] = useAway(overlay, props.overlayInBackground);
+  // One after the other. Otherwise hiding could overtake the start of the player.
+  const overlayChange = useRef(Promise.resolve());
+  const changeOverlay = (change: () => Promise<unknown>) => {
+    overlayChange.current = overlayChange.current.then(change).then(() => {}, console.warn);
+  };
   useEffect(() => {
     if (!overlay) return;
-    return () => void closeOverlay();
+    return () => changeOverlay(closeOverlay);
   }, [overlay]);
   useEffect(() => {
-    if (!overlay) return;
-    const change = focused ? hideOverlay() : showOverlay(storedPlace());
-    change.catch(console.warn);
-  }, [overlay, focused]);
+    if (!away) return;
+    changeOverlay(() => showOverlay(storedPlace()));
+    return () => changeOverlay(hideOverlay);
+  }, [away]);
 
   const state: OverlayState = {
     title,
@@ -154,7 +154,7 @@ export default function MusicPlayer(props: Props) {
     hasPrevious: canGoBack,
     hasNext: canGoOn,
   };
-  const news = overlay && !focused ? JSON.stringify(state) : null;
+  const news = away ? JSON.stringify(state) : null;
   const tell = () => void emitTo("overlay", "overlay-state", state).catch(console.warn);
   useEffect(() => {
     if (news) tell();
@@ -166,7 +166,10 @@ export default function MusicPlayer(props: Props) {
     toggle: () => ready && togglePlay(playback),
     previous: () => canGoBack && goBack(),
     next: () => canGoOn && onNext?.(),
-    open: props.onOpen,
+    open: () => {
+      comeBack();
+      props.onOpen();
+    },
   };
   const latest = useRef(commands);
   useEffect(() => void (latest.current = commands));

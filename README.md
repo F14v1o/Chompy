@@ -54,7 +54,7 @@ The switch at the top of the sidebar changes to a layout for songs, with covers,
 
 - **Shared and separate:** Your channels are the same in both. Playlists, recommendations and own files are separate. When you save a video in Chompy, it asks where the video belongs. Whole playlists can be moved from one to the other.
 - **Similar songs:** When the queue ends, songs like the last one follow. This can be turned off in Settings.
-- **Floating mini player:** Off by default. When turned on in Settings, a small player stays on top of other windows. It grows a little under the pointer and then lets you skip, seek and return to the app. It can be dragged anywhere.
+- **Floating mini player:** Off by default. When turned on in Settings, a small player stays on top of other windows while Chompy is minimized, or whenever you use another window. It grows a little under the pointer and then lets you skip, seek and return to the app. It stays where you drag it.
 - **Listen together:** The sessions of Watch together work with songs too.
 - **Own songs:** Put them into the folder `Chompy/Music` inside your videos folder.
 

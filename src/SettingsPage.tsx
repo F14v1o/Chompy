@@ -14,6 +14,9 @@ type Props = {
   /** The floating player of ChompyMusic. */
   overlay: boolean;
   onOverlay: (on: boolean) => void;
+  /** Whether it also appears while Chompy is open behind another window. */
+  overlayInBackground: boolean;
+  onOverlayInBackground: (on: boolean) => void;
   similar: boolean;
   onSimilar: (on: boolean) => void;
   updates: boolean;
@@ -192,8 +195,16 @@ export default function SettingsPage(props: Props) {
           label="Floating mini player"
           checked={props.overlay}
           onChange={props.onOverlay}
-          text="While a song is loaded and you use another window, a small player stays on top. Point at it to skip, move within the song or return to Chompy. Drag it wherever you like."
+          text="When you minimize Chompy while a song is loaded, a small player stays on top. Point at it to skip, move within the song or return to Chompy. It stays where you drag it."
         />
+        {props.overlay && (
+          <Switch
+            label="Also when Chompy is in the background"
+            checked={props.overlayInBackground}
+            onChange={props.onOverlayInBackground}
+            text="Shows the small player whenever you use another window. Useful for desktops that cannot minimize windows."
+          />
+        )}
         <Switch
           label="Keep playing similar songs"
           checked={props.similar}

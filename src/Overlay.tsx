@@ -1,8 +1,9 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { StrictMode, useEffect, useRef, useState, type CSSProperties } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { StrictMode, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/figtree";
-import { control, formatTime, resizeOverlay } from "./api";
+import { control, formatTime } from "./api";
 import Icon from "./Icons";
 import { OVERLAY_PLACE, type OverlayCommand, type OverlayState } from "./overlayState";
 import { targetKey } from "./player";
@@ -13,7 +14,8 @@ import "./overlay.css";
 const send = (command: OverlayCommand) =>
   void emitTo("main", "overlay-command", command).catch(console.warn);
 
-const SHRINK_AFTER = 300;
+/** Pixels the pointer moves before a click becomes a drag. */
+const DRAG_AFTER = 4;
 
 function applyTheme() {
   const { dataset } = document.documentElement;
@@ -25,8 +27,6 @@ function applyTheme() {
 function Overlay() {
   const [state, setState] = useState<OverlayState | null>(null);
   const [expanded, setExpanded] = useState(false);
-  /** In the lower half of the screen it grows upwards, and the song stays in place. */
-  const [upwards, setUpwards] = useState(false);
   const [dragged, setDragged] = useState<number | null>(null);
   const seekTimer = useRef<number>(undefined);
 
@@ -41,55 +41,38 @@ function Overlay() {
     };
   }, []);
 
-  const isExpanded = useRef(false);
-  // Changing the size can make it look as if the pointer had left for a moment,
-  // so the player waits a little before it gets smaller.
+  const dragging = useRef(false);
+  const pressed = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    const page = document.documentElement;
-    let timer: number | undefined;
-    const grow = () => {
-      clearTimeout(timer);
-      if (!isExpanded.current) {
-        const { screen, screenY, innerHeight } = window;
-        const top = (screen as Screen & { availTop?: number }).availTop ?? 0;
-        setUpwards(screenY + innerHeight / 2 > top + screen.availHeight / 2);
-      }
-      isExpanded.current = true;
-      setExpanded(true);
+    // Only the user moves the player. If the system does, that is not remembered.
+    const listener = getCurrentWindow().onMoved(({ payload: { x, y } }) => {
+      if (dragging.current) localStorage.setItem(OVERLAY_PLACE, JSON.stringify({ x, y }));
+    });
+    const rest = () => {
+      dragging.current = false;
+      pressed.current = null;
+      setExpanded(false);
     };
-    const shrink = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        isExpanded.current = false;
-        setExpanded(false);
-      }, SHRINK_AFTER);
-    };
-    page.addEventListener("mouseenter", grow);
-    page.addEventListener("mousemove", grow);
-    page.addEventListener("mouseleave", shrink);
+    document.addEventListener("visibilitychange", rest);
     return () => {
-      clearTimeout(timer);
-      page.removeEventListener("mouseenter", grow);
-      page.removeEventListener("mousemove", grow);
-      page.removeEventListener("mouseleave", shrink);
+      document.removeEventListener("visibilitychange", rest);
+      void listener.then((unlisten) => unlisten());
     };
   }, []);
 
-  const moved = useRef(false);
-  const resizing = useRef(Promise.resolve());
-  const started = useRef(false);
-  useEffect(() => {
-    // It starts small, so there is nothing to do at first.
-    if (!started.current && !expanded) return;
-    started.current = true;
-    // One after the other, because each step builds on where the last one ended.
-    resizing.current = resizing.current.then(async () => {
-      const wasMoved = moved.current;
-      moved.current = false;
-      const place = await resizeOverlay(expanded, wasMoved).catch(console.warn);
-      if (place) localStorage.setItem(OVERLAY_PLACE, JSON.stringify(place));
-    });
-  }, [expanded]);
+  /** Dragging works everywhere except on the slider, also when it starts on a button. */
+  function drag(event: MouseEvent) {
+    if (event.buttons === 0) {
+      dragging.current = false;
+      pressed.current = null;
+    }
+    const start = pressed.current;
+    if (!start) return;
+    if (Math.hypot(event.screenX - start.x, event.screenY - start.y) < DRAG_AFTER) return;
+    pressed.current = null;
+    dragging.current = true;
+    getCurrentWindow().startDragging().catch(console.warn);
+  }
 
   if (!state) return null;
   const { title, artist, song, paused, ready, failed, locked, duration } = state;
@@ -109,9 +92,19 @@ function Overlay() {
   return (
     <main
       className="overlay"
-      data-upwards={upwards}
-      data-tauri-drag-region="deep"
-      onMouseDown={() => void (moved.current = true)}
+      data-expanded={expanded}
+      onMouseEnter={() => setExpanded(true)}
+      onMouseLeave={(event) => {
+        // While it is dragged, the pointer can get ahead of it.
+        if (dragging.current && event.buttons !== 0) return;
+        dragging.current = false;
+        setExpanded(false);
+      }}
+      onMouseDown={(event) => {
+        if (event.button !== 0 || event.target instanceof HTMLInputElement) return;
+        pressed.current = { x: event.screenX, y: event.screenY };
+      }}
+      onMouseMove={drag}
     >
       <div className="row">
         <Cover key={targetKey(song)} song={song} size={120} />

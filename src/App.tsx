@@ -161,6 +161,7 @@ export default function App() {
   const [recommendations, setRecommendations] = useStored<"on" | "off">("recommendations", "off");
   const [similar, setSimilar] = useStored<"on" | "off">("similar-songs", "on");
   const [overlay, setOverlay] = useStored<"on" | "off">("overlay", "off");
+  const [background, setBackground] = useStored<"on" | "off">("overlay-background", "off");
   const [queueOpen, setQueueOpen] = useState(false);
 
   // Wide windows make room for the sidebar. In narrow ones it covers the page.
@@ -662,6 +663,8 @@ export default function App() {
             onRecommendations={(on) => setRecommendations(on ? "on" : "off")}
             overlay={overlay === "on"}
             onOverlay={(on) => setOverlay(on ? "on" : "off")}
+            overlayInBackground={background === "on"}
+            onOverlayInBackground={(on) => setBackground(on ? "on" : "off")}
             similar={similar === "on"}
             onSimilar={changeSimilar}
             updates={updates === "on"}
@@ -859,6 +862,7 @@ export default function App() {
           queue={queue}
           remember={recommendations === "on"}
           overlay={overlay === "on"}
+          overlayInBackground={background === "on"}
           locked={isLocked(song.target)}
           together={inSession && <SessionBar session={session} />}
           similar={similar === "on"}

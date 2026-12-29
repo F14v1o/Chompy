@@ -222,9 +222,6 @@ export type Place = { x: number; y: number };
 export const showOverlay = (place: Place | null) => invoke("show_overlay", { place });
 export const hideOverlay = () => invoke("hide_overlay");
 export const closeOverlay = () => invoke("close_overlay");
-/** Resolves to where the player rests while it is not expanded. */
-export const resizeOverlay = (expanded: boolean, moved: boolean) =>
-  invoke<Place | null>("resize_overlay", { expanded, moved });
 
 export function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));

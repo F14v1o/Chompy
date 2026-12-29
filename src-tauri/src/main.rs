@@ -552,7 +552,6 @@ fn main() {
         .manage(Player::default())
         .manage(Downloads::default())
         .manage(Company::default())
-        .manage(overlay::Resting::default())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
@@ -618,8 +617,7 @@ fn main() {
             can_blur,
             overlay::show_overlay,
             overlay::hide_overlay,
-            overlay::close_overlay,
-            overlay::resize_overlay
+            overlay::close_overlay
         ])
         .on_window_event(|window, event| {
             // The app ends with its main window, whatever else is open.
