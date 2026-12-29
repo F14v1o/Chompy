@@ -50,7 +50,7 @@ function CommentList({ video, comments }: { video: string; comments: Comment[] }
       {comments.map((comment) => (
         <li key={comment.id}>
           <p className="meta">
-            <strong className={comment.creator ? "creator" : undefined}>{comment.author}</strong>{" "}
+            <strong className={comment.creator ? "creator" : undefined}>{comment.author || "Unnamed"}</strong>{" "}
             {[comment.age, comment.likes && likes(comment.likes)].filter(Boolean).join(" · ")}
           </p>
           <p className="body">{comment.text}</p>

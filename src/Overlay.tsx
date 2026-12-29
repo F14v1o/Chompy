@@ -51,16 +51,7 @@ function Overlay() {
     const listener = getCurrentWindow().onMoved(({ payload: { x, y } }) => {
       if (dragging.current) localStorage.setItem(OVERLAY_PLACE, JSON.stringify({ x, y }));
     });
-    const rest = () => {
-      dragging.current = false;
-      pressed.current = null;
-      setExpanded(false);
-    };
-    document.addEventListener("visibilitychange", rest);
-    return () => {
-      document.removeEventListener("visibilitychange", rest);
-      void listener.then((unlisten) => unlisten());
-    };
+    return () => void listener.then((unlisten) => unlisten());
   }, []);
 
   /** Dragging works everywhere except on the slider, also when it starts on a button. */

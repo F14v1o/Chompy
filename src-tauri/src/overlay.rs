@@ -1,8 +1,8 @@
 //! The small player of ChompyMusic that floats above other windows.
 //!
-//! It is a window of its own and only exists while it is turned on and a song
-//! is loaded, so it costs nothing otherwise. The window never changes its size
-//! or place by itself. Only its outline grows under the pointer.
+//! It is a window of its own and only exists while it is shown, so it costs
+//! nothing otherwise. The window never changes its size or place by itself. Only
+//! its outline grows under the pointer.
 //!
 //! It is cut to shape instead of being transparent. With some graphics drivers,
 //! WebKitGTK clears transparent windows and then only draws what has changed.
@@ -101,7 +101,13 @@ fn show(app: &AppHandle, place: Option<Place>) -> tauri::Result<(WebviewWindow, 
 }
 
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("overlay.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("overlay.html".into()));
+    // Windows only opens a second view with the same arguments as the first.
+    let main = app.config().app.windows.first();
+    if let Some(arguments) = main.and_then(|main| main.additional_browser_args.as_ref()) {
+        builder = builder.additional_browser_args(arguments);
+    }
+    let window = builder
         .title("ChompyMusic")
         .inner_size(SIZE.width, SIZE.height)
         .decorations(false)
@@ -232,13 +238,6 @@ fn find_place(
         }
     });
     Ok(known.or(corner))
-}
-
-#[tauri::command]
-pub async fn hide_overlay(app: AppHandle) {
-    if let Some(window) = window(&app) {
-        let _ = window.hide();
-    }
 }
 
 #[tauri::command]

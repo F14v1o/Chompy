@@ -20,31 +20,94 @@ chmod 777 /test/screenshots
 cat >/tmp/run.sh <<'RUN'
 set -eu
 export DISPLAY=:9 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-mkdir -p ~/Videos/Chompy
+mkdir -p ~/Videos/Chompy/Music
 mpv --no-config --ovc=mpeg4 --o="$HOME/Videos/Chompy/Test clip.mp4" \
     "av://lavfi:testsrc=duration=120:size=1280x720:rate=30" >/dev/null
+mpv --no-config --o="$HOME/Videos/Chompy/Music/Test song.m4a" \
+    "av://lavfi:sine=duration=300" >/dev/null
 Xvfb :9 -screen 0 1280x820x24 >/dev/null 2>&1 &
 sleep 1
 openbox >/dev/null 2>&1 &
 (cd /test && python -m http.server 8899 --bind 127.0.0.1 >/dev/null 2>&1) &
-chompy >/tmp/chompy.log 2>&1 &
 shot() { import -window root "/test/screenshots/$1.png"; }
-sleep 45
-xdotool search --name '^Chompy$' windowmove 0 0
-sleep 1
+click() { xdotool mousemove "$1" "$2" click 1; }
+fail() { echo "$1"; shot failed; cat /tmp/chompy.log; exit 1; }
+start() {
+    chompy >>/tmp/chompy.log 2>&1 &
+    sleep "$1"
+    xdotool search --name '^Chompy$' windowmove 0 0
+    sleep 1
+}
+start 45
 shot start
-xdotool mousemove 110 237 click 1
+
+# The floating player is off at first. Its switch is stored by the page.
+pkill -x chompy
+sleep 2
+python - <<'PYTHON'
+import pathlib, sqlite3
+found = [*pathlib.Path.home().glob(".local/share/io.github.f14v1o.chompy/localstorage/*.localstorage")]
+for file in found:
+    with sqlite3.connect(file) as storage:
+        storage.execute("INSERT OR REPLACE INTO ItemTable VALUES ('overlay', ?)", ("on".encode("utf-16-le"),))
+assert found, "The settings were not found."
+PYTHON
+start 15
+
+click 126 268
 sleep 5
 shot downloads
-xdotool mousemove 430 340 click 1
+click 433 384
 sleep 6
 shot playing
-pgrep -a mpv | grep -q "Test clip" || { echo "The video does not play."; cat /tmp/chompy.log; exit 1; }
+pgrep -a mpv | grep -q "Test clip" || fail "The video does not play."
 echo "ok: the clip plays"
-xdotool mousemove 60 27 click 1
+click 57 21
 sleep 2
 shot back
-xdotool mousemove 1104 123 click 1
+
+click 126 78
+sleep 2
+click 126 222
+sleep 3
+shot songs
+click 367 385
+sleep 6
+shot song
+pgrep -a mpv | grep -q "Test song" || fail "The song does not play."
+echo "ok: the song plays"
+
+player() { xdotool search --onlyvisible --name '^ChompyMusic$' 2>/dev/null; }
+# How many different colors the floating player shows. An empty one has few.
+colors() {
+    shot "$1"
+    convert "/test/screenshots/$1.png" -crop "284x104+$X+$Y" +repage -format %k info:
+}
+[ -z "$(player)" ] || fail "The floating player is there too early."
+xdotool search --onlyvisible --name '^Chompy$' windowminimize
+sleep 4
+[ -n "$(player)" ] || fail "The floating player does not appear."
+eval "$(xdotool getwindowgeometry --shell "$(player)")"
+xdotool mousemove $((X + 140)) $((Y + 45))
+sleep 1
+before=$(colors player)
+click $((X + 190)) $((Y + 77))
+sleep 2
+after=$(colors player-seek)
+echo "Colors of the floating player: $before, after seeking $after"
+[ "$after" -gt $((before / 2)) ] || fail "The floating player is not drawn completely."
+click $((X + 264)) $((Y + 27))
+sleep 3
+shot opened
+[ -z "$(player)" ] || fail "The floating player stays."
+xdotool search --onlyvisible --name '^Chompy$' >/dev/null || fail "Chompy does not come back."
+echo "ok: the floating player works"
+# Ends the list of songs, which would lie next to the notice.
+pkill -x chompy
+sleep 2
+if pgrep -x mpv >/dev/null; then fail "The song goes on without the app."; fi
+start 20
+click 1105 157
 for _ in $(seq 60); do
     pacman -Q chompy | grep -q "99.0.0" && break
     sleep 1

@@ -1,10 +1,17 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   closeOverlay,
   control,
   formatTime,
-  hideOverlay,
   rememberVideo,
   showOverlay,
   type Place,
@@ -108,6 +115,10 @@ export default function MusicPlayer(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.remember, ready, known, key]);
 
+  const onJump = useRef(props.onJump);
+  useEffect(() => void (onJump.current = props.onJump));
+  const jump = useCallback((song: Target) => onJump.current(song), []);
+
   const seekTimer = useRef<number>(undefined);
   function seek(seconds: number) {
     setDragged(seconds);
@@ -132,13 +143,9 @@ export default function MusicPlayer(props: Props) {
     overlayChange.current = overlayChange.current.then(change).then(() => {}, console.warn);
   };
   useEffect(() => {
-    if (!overlay) return;
-    return () => changeOverlay(closeOverlay);
-  }, [overlay]);
-  useEffect(() => {
     if (!away) return;
     changeOverlay(() => showOverlay(storedPlace()));
-    return () => changeOverlay(hideOverlay);
+    return () => changeOverlay(closeOverlay);
   }, [away]);
 
   const state: OverlayState = {
@@ -355,28 +362,7 @@ export default function MusicPlayer(props: Props) {
           </header>
           {props.together}
           {!locked && (
-            <ul className="songs">
-              {queue.map((song) => {
-                const current = songKey(song) === songKey(target);
-                return (
-                  <li key={songKey(song)}>
-                    <button
-                      type="button"
-                      className="song"
-                      aria-current={current ? "true" : undefined}
-                      onClick={() => !current && props.onJump(song)}
-                    >
-                      <Cover song={song} size={120} />
-                      <span className="text">
-                        {current && <span className="playing">Now playing</span>}
-                        <span className="title">{song.title || title}</span>
-                        <span className="meta">{song.channel}</span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <Queue songs={queue} current={songKey(target)} title={title} onJump={jump} />
           )}
           {!locked && (
             <div className="switch-row">
@@ -396,3 +382,39 @@ export default function MusicPlayer(props: Props) {
     </>
   );
 }
+
+type QueueProps = {
+  songs: Target[];
+  current: string;
+  /** Of the current song, which may have come without one. */
+  title: string;
+  onJump: (song: Target) => void;
+};
+
+/** Kept as it is while only the position changes, because it can be long. */
+const Queue = memo(function Queue({ songs, current, title, onJump }: QueueProps) {
+  return (
+    <ul className="songs">
+      {songs.map((song) => {
+        const playing = songKey(song) === current;
+        return (
+          <li key={songKey(song)}>
+            <button
+              type="button"
+              className="song"
+              aria-current={playing ? "true" : undefined}
+              onClick={() => !playing && onJump(song)}
+            >
+              <Cover song={song} size={120} />
+              <span className="text">
+                {playing && <span className="playing">Now playing</span>}
+                <span className="title">{song.title || (playing ? title : "Unavailable song")}</span>
+                <span className="meta">{song.channel}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});

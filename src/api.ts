@@ -236,7 +236,6 @@ export const setVideoBounds = (bounds: Bounds) => invoke("set_video_bounds", { b
 /** Upper left corner of the floating player, in pixels of the screen. */
 export type Place = { x: number; y: number };
 export const showOverlay = (place: Place | null) => invoke("show_overlay", { place });
-export const hideOverlay = () => invoke("hide_overlay");
 export const closeOverlay = () => invoke("close_overlay");
 export const expandOverlay = (expanded: boolean) => invoke("expand_overlay", { expanded });
 

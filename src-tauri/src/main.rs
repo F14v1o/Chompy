@@ -5,6 +5,7 @@ mod comments;
 mod company;
 mod details;
 mod downloads;
+mod ends_with_app;
 mod feed;
 mod files;
 mod import;
@@ -629,7 +630,6 @@ fn main() {
             open_export_page,
             can_blur,
             overlay::show_overlay,
-            overlay::hide_overlay,
             overlay::close_overlay,
             overlay::expand_overlay
         ])

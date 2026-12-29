@@ -1,7 +1,7 @@
 // Installs the packed app on Windows, plays a video in it and lets it update
 // itself. Run on a throwaway machine: test-windows.mjs OLD_SETUP NEW_SETUP
 import { execFileSync, spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -36,16 +36,35 @@ async function until(what, seconds, look) {
   throw new Error(`Timed out: ${what}`);
 }
 
+/** A sound file, in the simplest format there is. */
+function silence(seconds) {
+  const rate = 8000;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + seconds * rate, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate, 28);
+  header.writeUInt16LE(1, 32);
+  header.writeUInt16LE(8, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(seconds * rate, 40);
+  return Buffer.concat([header, Buffer.alloc(seconds * rate, 128)]);
+}
+
 /** Runs code in the page of the app and returns the result. */
-async function connect() {
+async function connect(path = "") {
   let page;
   let last;
-  await until("the window opens", 60, async () => {
+  await until(`the window ${path} opens`, 60, async () => {
     const pages = await fetch("http://127.0.0.1:9222/json")
       .then((answer) => answer.json())
       .catch(() => []);
     if (JSON.stringify(pages) !== last) console.log((last = JSON.stringify(pages)));
-    page = pages.find((page) => page.type === "page" && page.url.includes("tauri.localhost"));
+    page = pages.find((page) => page.type === "page" && new RegExp(`tauri.localhost/${path}$`).test(page.url));
     return page;
   });
   const socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -86,6 +105,9 @@ await until("the app is installed", 60, () => existsSync(join(APP, "chompy.exe")
 const clip = join(homedir(), "Videos", "Chompy", "Test clip.mp4");
 mkdirSync(join(clip, ".."), { recursive: true });
 const mpv = join(APP, "programs", "mpv", "mpv.exe");
+mkdirSync(join(clip, "..", "Music"), { recursive: true });
+const song = join(clip, "..", "Music", "Test song.wav");
+writeFileSync(song, silence(300));
 const picture = "av://lavfi:testsrc=duration=120:size=1280x720:rate=30";
 execFileSync(mpv, [picture, "--no-config", "--ovc=mpeg4", `--o=${clip}`]);
 
@@ -137,7 +159,63 @@ await sleep(4000);
 screenshot("playing");
 console.log(await run(`window.seen.slice(-3).join("\\n")`));
 
-// Started while the video plays, because running programs cannot be replaced.
+// ChompyMusic and its floating player
+await run(`localStorage.setItem("mode", "music"); localStorage.setItem("overlay", "on")`);
+await run("setTimeout(() => location.reload(), 100)");
+await sleep(5000);
+await until("the songs open", 10, () => click("Downloads"));
+await until("the song can be chosen", 20, () => click("Test song"));
+const position = () => run(`document.querySelector(".music-bar input")?.valueAsNumber ?? 0`);
+await until("the song plays", 30, async () => (await position()) > 1);
+screenshot("song");
+await run(invoke("plugin:window|minimize", { label: "main" }));
+const player = await connect("overlay.html");
+await until("the floating player is drawn", 20, () =>
+  player(`Boolean(document.querySelector(".overlay .title")?.textContent)`),
+);
+await sleep(1000);
+const mouse = (x, y, press) =>
+  powershell(`
+    Add-Type -Name Native -Namespace Test -MemberDefinition @'
+      [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+      [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, int e);
+'@
+    [Test.Native]::SetCursorPos(${x}, ${y})
+    [Test.Native]::mouse_event(1, 1, 0, 0, 0)
+    if (${press ? "$true" : "$false"}) {
+      [Test.Native]::mouse_event(2, 0, 0, 0, 0)
+      [Test.Native]::mouse_event(4, 0, 0, 0, 0)
+    }`);
+/** A point in the middle of something in the floating player, on the screen. */
+const spot = async (selector) => {
+  const [x, y] = await player(`(() => {
+    const box = document.querySelector('${selector}').getBoundingClientRect();
+    const scale = devicePixelRatio;
+    return [(screenX + box.x + box.width / 2) * scale, (screenY + box.y + box.height / 2) * scale];
+  })()`);
+  return [Math.round(x), Math.round(y)];
+};
+screenshot("player");
+mouse(...(await spot(".overlay")));
+await until("it grows under the pointer", 10, () =>
+  player(`document.querySelector(".overlay").dataset.expanded === "true"`),
+);
+await sleep(500);
+screenshot("player-expanded");
+mouse(...(await spot(".overlay input")), true);
+await until("a click moves within the song", 10, async () => (await position()) > 100);
+screenshot("player-seek");
+mouse(...(await spot('[aria-label="Open Chompy"]')), true);
+await until("Chompy comes back", 10, async () =>
+  !(await run(invoke("plugin:window|is_minimized", { label: "main" }))),
+);
+await until("the floating player is gone", 10, async () => {
+  const pages = await fetch("http://127.0.0.1:9222/json").then((answer) => answer.json());
+  return !pages.some((page) => page.url.includes("overlay.html"));
+});
+screenshot("opened");
+
+// Started while something plays, because running programs cannot be replaced.
 if (!(await run(invoke("check_update")))) throw new Error("The update was not found.");
 const version = () => powershell(`(Get-Item '${join(APP, "chompy.exe")}').VersionInfo.FileVersion`);
 console.log(`Installed: ${version()}`);

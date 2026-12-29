@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
-    ipc, programs,
+    ends_with_app, ipc, programs,
     tools::{self, Tools},
     video_window::{Bounds, VideoWindow},
 };
@@ -389,27 +389,44 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
             .env("WAYLAND_DISPLAY", "chompy-disabled")
             .env("XDG_SESSION_TYPE", "x11");
     }
-    let mut child = command
+    command
         .args(mpv_args(&tools, source, options, window, &address))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    let what = if options.audio { "song" } else { "video" };
+    let handle = app.clone();
+    let (sender, started) = mpsc::channel();
+    // This thread stays until mpv has ended, which `ends_with_app` relies on.
+    thread::spawn(move || {
+        let child = ends_with_app::spawn(&mut command);
+        let lines = child.map(|mut child| {
+            let lines = read_lines(child.stdout.take().unwrap(), child.stderr.take().unwrap());
+            (child, lines)
+        });
+        match lines {
+            Ok((child, lines)) => {
+                let _ = sender.send(Ok(child));
+                watch_exit(&handle, id, what, lines);
+            }
+            Err(error) => drop(sender.send(Err(error))),
+        }
+    });
+    let child = started
+        .recv()
+        .map_err(|error| error.to_string())?
         .map_err(|error| format!("mpv could not start: {error}"))?;
-    let lines = read_lines(child.stdout.take().unwrap(), child.stderr.take().unwrap());
     session.running = Some(Running {
         child,
         address: address.clone(),
         name: source.name().to_owned(),
     });
+    // Before the session is free, so an early error cannot overtake it.
+    let _ = app.emit("player-status", PlayerStatus::Loading);
     drop(session);
 
-    let _ = app.emit("player-status", PlayerStatus::Loading);
     let handle = app.clone();
     thread::spawn(move || watch_events(&handle, id, &address));
-    let handle = app.clone();
-    let what = if options.audio { "song" } else { "video" };
-    thread::spawn(move || watch_exit(&handle, id, what, lines));
     Ok(())
 }
 
