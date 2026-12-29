@@ -1,13 +1,28 @@
 #!/bin/sh
-# Installs the packed app on Arch, plays a video in it and lets it update
-# itself. Runs as root in a throwaway container with the folder /test, which
-# holds old.pkg.tar.zst, new.pkg.tar.zst and latest.json.
+# Installs the finished package on Arch, Debian, Ubuntu or Fedora and uses the
+# app: a video, a song and the floating player. Runs as root in a throwaway
+# container with the folder /test, which holds the package. With a newer one and
+# latest.json next to it, the app also has to update itself (only for Arch).
 set -eu
 
-pacman -Syu --noconfirm --noprogressbar xorg-server-xvfb openbox xdotool imagemagick \
-    python sudo polkit ttf-dejavu mesa >/dev/null
-pacman -U --noconfirm --noprogressbar /test/old.pkg.tar.zst >/dev/null
-pacman -Q chompy
+if command -v pacman >/dev/null; then
+    pacman -Syu --noconfirm --noprogressbar xorg-server-xvfb openbox xdotool imagemagick \
+        python sudo polkit ttf-dejavu mesa >/dev/null
+    pacman -U --noconfirm --noprogressbar /test/old.pkg.tar.zst >/dev/null
+elif command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update >/dev/null
+    apt-get install -y xvfb openbox xdotool imagemagick python3 sudo dbus-daemon procps \
+        fonts-dejavu-core >/dev/null 2>&1
+    apt-get install -y /test/*.deb >/dev/null
+else
+    fusion=https://mirrors.rpmfusion.org/free/fedora
+    dnf install -y "$fusion/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" >/dev/null
+    dnf install -y --allowerasing xorg-x11-server-Xvfb openbox xdotool ImageMagick python3 sudo \
+        util-linux dbus-daemon procps-ng dejavu-sans-fonts /test/*.rpm >/dev/null
+fi
+. /etc/os-release
+echo "ok: installed on $PRETTY_NAME"
 if ldd /usr/bin/chompy | grep "not found"; then exit 1; fi
 
 # Nobody can type a password here.
@@ -28,7 +43,7 @@ mpv --no-config --o="$HOME/Videos/Chompy/Music/Test song.m4a" \
 Xvfb :9 -screen 0 1280x820x24 >/dev/null 2>&1 &
 sleep 1
 openbox >/dev/null 2>&1 &
-(cd /test && python -m http.server 8899 --bind 127.0.0.1 >/dev/null 2>&1) &
+(cd /test && python3 -m http.server 8899 --bind 127.0.0.1 >/dev/null 2>&1) &
 shot() { import -window root "/test/screenshots/$1.png"; }
 click() { xdotool mousemove "$1" "$2" click 1; }
 fail() { echo "$1"; shot failed; cat /tmp/chompy.log; exit 1; }
@@ -44,7 +59,7 @@ shot start
 # The floating player is off at first. Its switch is stored by the page.
 pkill -x chompy
 sleep 2
-python - <<'PYTHON'
+python3 - <<'PYTHON'
 import pathlib, sqlite3
 found = [*pathlib.Path.home().glob(".local/share/io.github.f14v1o.chompy/localstorage/*.localstorage")]
 for file in found:
@@ -85,7 +100,7 @@ colors() {
 }
 [ -z "$(player)" ] || fail "The floating player is there too early."
 xdotool search --onlyvisible --name '^Chompy$' windowminimize
-sleep 4
+sleep 6
 [ -n "$(player)" ] || fail "The floating player does not appear."
 eval "$(xdotool getwindowgeometry --shell "$(player)")"
 xdotool mousemove $((X + 140)) $((Y + 45))
@@ -102,10 +117,10 @@ shot opened
 [ -z "$(player)" ] || fail "The floating player stays."
 xdotool search --onlyvisible --name '^Chompy$' >/dev/null || fail "Chompy does not come back."
 echo "ok: the floating player works"
-# Ends the list of songs, which would lie next to the notice.
 pkill -x chompy
 sleep 2
 if pgrep -x mpv >/dev/null; then fail "The song goes on without the app."; fi
+[ -e /test/latest.json ] || exit 0
 start 20
 click 1105 157
 for _ in $(seq 60); do

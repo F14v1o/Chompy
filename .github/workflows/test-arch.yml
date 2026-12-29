@@ -74,7 +74,7 @@ jobs:
           }))' > test/latest.json
       - name: Install, play, update
         timeout-minutes: 10
-        run: docker run --rm -v "$PWD/test:/test" -v "$PWD/scripts:/scripts:ro" archlinux:base-devel sh /scripts/test-arch.sh
+        run: docker run --rm -v "$PWD/test:/test" -v "$PWD/scripts:/scripts:ro" archlinux:base-devel sh /scripts/test-linux.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
