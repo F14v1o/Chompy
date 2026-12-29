@@ -12,20 +12,39 @@ export type Video = {
   live: boolean;
   /** Unix time in seconds, often only approximate. */
   published: number | null;
+  /** Address of a square picture without its size. Only songs have one. */
+  cover?: string | null;
 };
 
+/** The two halves of the app: Chompy and ChompyMusic. */
+export type Mode = "video" | "music";
+
 /** A video in the folder of the app. Its ID is empty unless it was downloaded. */
-export type LocalVideo = Video & { file: string; picture: string | null; size: number };
+export type LocalVideo = Video & {
+  file: string;
+  picture: string | null;
+  size: number;
+  music: boolean;
+};
 
 /** Mirrors `Download` in src-tauri/src/downloads.rs */
-export type Download = { video: Video } & (
+export type Download = { video: Video; music: boolean } & (
   | { state: "waiting" }
   | { state: "running"; percent: number }
   | { state: "failed"; message: string }
 );
 
 export type Channel = { id: string; name: string; avatar?: string | null; gone?: boolean };
-export type Playlist = { id: number; name: string; count: number; cover: string | null };
+export type Playlist = {
+  id: number;
+  name: string;
+  count: number;
+  /** The ID of the first video. */
+  cover: string | null;
+  /** The square picture of the first song. */
+  picture: string | null;
+  music: boolean;
+};
 /** How much an import added. */
 export type ImportSummary = { channels: number; playlists: number; videos: number };
 export type Progress = { done: number; total: number };
@@ -47,7 +66,14 @@ export type Control =
   | { type: "speed"; value: number }
   | { type: "subtitles"; track: number | null };
 
-export type PlayOptions = { maxHeight: number; volume: number; speed: number; start: number };
+export type PlayOptions = {
+  maxHeight: number;
+  volume: number;
+  speed: number;
+  start: number;
+  /** Plays only the sound. */
+  audio: boolean;
+};
 
 export type Bounds = { x: number; y: number; width: number; height: number; clipBottom: number };
 
@@ -71,24 +97,34 @@ export const loadAvatars = () => invoke("load_avatars");
 export const loadFeed = (channel?: string) => invoke<Video[]>("feed", { channel });
 export const loadChannel = (id: string) => invoke<Video[]>("channel_videos", { id });
 
-export const rememberVideo = (video: Video) => invoke("remember_video", { video });
-export const rememberSearch = (query: string) => invoke("remember_search", { query });
+export const searchSongs = (query: string) => invoke<Video[]>("search_songs", { query });
+export const similarSongs = (id: string) => invoke<Video[]>("similar_songs", { id });
+
+export const rememberVideo = (video: Video, music: boolean) =>
+  invoke("remember_video", { video, music });
+export const rememberSearch = (query: string, music: boolean) =>
+  invoke("remember_search", { query, music });
+/** What was played last, newest first. */
+export const loadHistory = (music: boolean) => invoke<Video[]>("history", { music });
 export const clearHistory = () => invoke("clear_history");
 /** The suggestions from the last refresh. */
-export const loadRecommendations = () => invoke<Video[]>("recommendations");
+export const loadRecommendations = (music: boolean) =>
+  invoke<Video[]>("recommendations", { music });
 /** Resolves to whether there is anything new to show. */
-export const refreshRecommendations = () => invoke<boolean>("refresh_recommendations");
+export const refreshRecommendations = (music: boolean) =>
+  invoke<boolean>("refresh_recommendations", { music });
 
 export const listDownloads = () => invoke<Download[]>("downloads");
-export const download = (video: Video, maxHeight: number) =>
-  invoke("download", { video, maxHeight });
-export const cancelDownload = (id: string) => invoke("cancel_download", { id });
+export const download = (video: Video, music: boolean, maxHeight: number) =>
+  invoke("download", { video, music, maxHeight });
+export const cancelDownload = (id: string, music: boolean) =>
+  invoke("cancel_download", { id, music });
 export const listLocalVideos = () => invoke<LocalVideo[]>("local_videos");
 export const makePreviews = () => invoke("make_previews");
 /** Resolves to whether any files were chosen. */
-export const addFiles = () => invoke<boolean>("add_files");
+export const addFiles = (music: boolean) => invoke<boolean>("add_files", { music });
 export const removeFile = (file: string) => invoke("remove_file", { file });
-export const openFolder = () => invoke("open_folder");
+export const openFolder = (music: boolean) => invoke("open_folder", { music });
 
 export type Profile = { name: string; picture: string | null };
 export type Member = Profile & { id: number };
@@ -102,6 +138,9 @@ export type Media = {
   channel: string | null;
   channelId: string | null;
   live: boolean;
+  /** Whether everyone only listens. */
+  music: boolean;
+  cover: string | null;
 };
 
 /** Mirrors `View` in src-tauri/src/company.rs */
@@ -149,8 +188,11 @@ export function feedIsOutdated(channels: Channel[]): boolean {
   return age > 15 * 60_000 || channels.some((channel) => !checked.has(channel.id));
 }
 
-export const listPlaylists = () => invoke<Playlist[]>("playlists");
-export const createPlaylist = (name: string) => invoke<number>("create_playlist", { name });
+export const listPlaylists = (music: boolean) => invoke<Playlist[]>("playlists", { music });
+export const createPlaylist = (name: string, music: boolean) =>
+  invoke<number>("create_playlist", { name, music });
+/** Moves a playlist to ChompyMusic or back. */
+export const movePlaylist = (id: number, music: boolean) => invoke("move_playlist", { id, music });
 export const renamePlaylist = (id: number, name: string) => invoke("rename_playlist", { id, name });
 export const deletePlaylist = (id: number) => invoke("delete_playlist", { id });
 export const loadPlaylist = (id: number) => invoke<Video[]>("playlist_videos", { id });
@@ -174,6 +216,15 @@ export const stop = () => invoke("stop");
 export const control = (control: Control) =>
   void invoke("control", { control }).catch(console.warn);
 export const setVideoBounds = (bounds: Bounds) => invoke("set_video_bounds", { bounds });
+
+/** Upper left corner of the floating player, in pixels of the screen. */
+export type Place = { x: number; y: number };
+export const showOverlay = (place: Place | null) => invoke("show_overlay", { place });
+export const hideOverlay = () => invoke("hide_overlay");
+export const closeOverlay = () => invoke("close_overlay");
+/** Resolves to where the player rests while it is not expanded. */
+export const resizeOverlay = (expanded: boolean, moved: boolean) =>
+  invoke<Place | null>("resize_overlay", { expanded, moved });
 
 export function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));

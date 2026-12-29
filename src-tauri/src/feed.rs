@@ -147,6 +147,7 @@ fn video(entry: Node) -> Option<Video> {
         duration: None,
         live: false,
         published: Some(published.unix_timestamp()),
+        cover: None,
     })
 }
 

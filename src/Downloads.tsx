@@ -14,6 +14,8 @@ import {
   type LocalVideo,
   type Video,
 } from "./api";
+import Icon from "./Icons";
+import { Songs } from "./Songs";
 import Videos from "./Videos";
 
 let current: Download[] = [];
@@ -36,41 +38,67 @@ function subscribe(listener: () => void) {
 /** Everything that is still waiting, running or has failed. */
 const useDownloads = () => useSyncExternalStore(subscribe, () => current);
 
-function useStoredFile(id: string, downloads: Download[]) {
+function useStoredFile(id: string, music: boolean, downloads: Download[]) {
   const [stored, setStored] = useState(false);
-  const active = downloads.some((download) => download.video.id === id);
+  const active = downloads.some(
+    (download) => download.video.id === id && download.music === music,
+  );
   useEffect(() => {
     let current = true;
     void listLocalVideos().then((videos) => {
-      if (current) setStored(videos.some((video) => video.id === id));
+      if (current) setStored(videos.some((video) => video.id === id && video.music === music));
     });
     return () => void (current = false);
-  }, [id, active]);
+  }, [id, music, active]);
   return stored;
 }
 
+type ButtonProps = {
+  video: Video;
+  /** Whether only the sound is wanted, for ChompyMusic. */
+  music?: boolean;
+  maxHeight: number;
+  /** Shows an icon while there is nothing to report. */
+  small?: boolean;
+};
+
 /** Starts a download and shows how far it is. */
-export function DownloadButton({ video, maxHeight }: { video: Video; maxHeight: number }) {
+export function DownloadButton({ video, music = false, maxHeight, small }: ButtonProps) {
   const downloads = useDownloads();
-  const stored = useStoredFile(video.id, downloads);
-  const active = downloads.find((download) => download.video.id === video.id);
+  const stored = useStoredFile(video.id, music, downloads);
+  const active = downloads.find(
+    (download) => download.video.id === video.id && download.music === music,
+  );
   const [error, setError] = useState<string | null>(null);
 
-  if (stored && !active) return <span className="muted">Downloaded</span>;
+  if (stored && !active) {
+    return small ? (
+      <span className="done" role="img" title="Downloaded" aria-label="Downloaded">
+        <Icon name="check" />
+      </span>
+    ) : (
+      <span className="muted">Downloaded</span>
+    );
+  }
   const running = active && active.state !== "failed";
   const failure = error ?? (active?.state === "failed" ? active.message : null);
+  const icon = small && !active && !error;
   return (
     <button
       type="button"
-      className="quiet"
-      title={failure ?? (running ? "Click to cancel" : undefined)}
+      className={icon ? "round" : "quiet"}
+      title={failure ?? (running ? "Click to cancel" : icon ? "Download" : undefined)}
+      aria-label={icon ? `Download ${video.title}` : undefined}
       onClick={() => {
         setError(null);
-        const change = running ? cancelDownload(video.id) : download(video, maxHeight);
+        const change = running
+          ? cancelDownload(video.id, music)
+          : download(video, music, maxHeight);
         change.catch((error) => setError(String(error)));
       }}
     >
-      {!active && (error ? "Try again" : "Download")}
+      {icon && <Icon name="download" />}
+      {!active && !icon && (error ? "Try again" : "Download")}
       {active && <Status download={active} />}
     </button>
   );
@@ -90,17 +118,24 @@ function Status({ download }: { download: Download }) {
 const formatSize = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
-type Props = { onOpen: (video: Video) => void; onSave: (video: Video) => void };
+type Props = {
+  music: boolean;
+  onOpen: (video: Video, queue: Video[]) => void;
+  onSave: (video: Video) => void;
+};
 
-/** Downloaded videos and the user's own ones, straight from the folder. */
-export function DownloadPage({ onOpen, onSave }: Props) {
-  const downloads = useDownloads();
+/** Downloaded videos or songs and the user's own ones, straight from the folder. */
+export function DownloadPage({ music, onOpen, onSave }: Props) {
+  const downloads = useDownloads().filter((download) => download.music === music);
+  const noun = music ? "song" : "video";
   const [videos, setVideos] = useState<LocalVideo[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<LocalVideo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => setVideos(await listLocalVideos()), []);
+  const load = useCallback(async () => {
+    setVideos((await listLocalVideos()).filter((video) => video.music === music));
+  }, [music]);
   const run = useCallback(async (change: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -127,15 +162,16 @@ export function DownloadPage({ onOpen, onSave }: Props) {
     };
   }, [run, load, refresh]);
 
+  const List = music ? Songs : Videos;
   const size = videos?.reduce((total, video) => total + video.size, 0) ?? 0;
   return (
     <section>
       <div className="toolbar">
         <h1>Downloads</h1>
         <span className="muted">
-          {videos && videos.length > 0 && `${count(videos.length, "video")}, ${formatSize(size)}`}
+          {videos && videos.length > 0 && `${count(videos.length, noun)}, ${formatSize(size)}`}
         </span>
-        <button type="button" className="quiet" onClick={() => void run(openFolder)}>
+        <button type="button" className="quiet" onClick={() => void run(() => openFolder(music))}>
           Open folder
         </button>
         <button
@@ -143,11 +179,11 @@ export function DownloadPage({ onOpen, onSave }: Props) {
           disabled={adding}
           onClick={async () => {
             setAdding(true);
-            await run(async () => (await addFiles()) && (await refresh()));
+            await run(async () => (await addFiles(music)) && (await refresh()));
             setAdding(false);
           }}
         >
-          {adding ? "Adding…" : "Add videos"}
+          {adding ? "Adding…" : `Add ${noun}s`}
         </button>
       </div>
       {error && <p className="error">{error}</p>}
@@ -168,7 +204,7 @@ export function DownloadPage({ onOpen, onSave }: Props) {
                 )}
               </div>
               {download.state === "failed" ? (
-                <DownloadButton video={download.video} maxHeight={1080} />
+                <DownloadButton video={download.video} music={music} maxHeight={1080} />
               ) : (
                 <span className="muted">
                   <Status download={download} />
@@ -177,7 +213,7 @@ export function DownloadPage({ onOpen, onSave }: Props) {
               <button
                 type="button"
                 className="quiet"
-                onClick={() => void run(() => cancelDownload(download.video.id))}
+                onClick={() => void run(() => cancelDownload(download.video.id, music))}
               >
                 {download.state === "failed" ? "Dismiss" : "Cancel"}
               </button>
@@ -187,8 +223,8 @@ export function DownloadPage({ onOpen, onSave }: Props) {
       )}
       {videos?.length === 0 && downloads.length === 0 && (
         <p className="muted">
-          Nothing here yet. Download a video from its page, or add your own videos here or directly
-          in the folder.
+          Nothing here yet. Download a {noun} with its plus, or add your own {noun}s here or
+          directly in the folder.
         </p>
       )}
       {removing && (
@@ -215,10 +251,10 @@ export function DownloadPage({ onOpen, onSave }: Props) {
         </div>
       )}
       {videos && (
-        <Videos
+        <List
           layout="grid"
           videos={videos}
-          onOpen={onOpen}
+          onOpen={(video) => onOpen(video, music ? videos : [])}
           onSave={onSave}
           removeLabel="Move to trash"
           onRemove={(video) => {

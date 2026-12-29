@@ -6,29 +6,41 @@ import {
   deletePlaylist,
   listPlaylists,
   loadPlaylist,
+  movePlaylist,
   removeFromPlaylist,
   renamePlaylist,
   type Playlist,
   type Video,
 } from "./api";
 import Icon from "./Icons";
-import Videos, { thumbnail } from "./Videos";
+import { picture, shuffled, Songs } from "./Songs";
+import Videos from "./Videos";
 
-export function PlaylistList({ onOpen }: { onOpen: (playlist: Playlist) => void }) {
+type ListProps = {
+  music: boolean;
+  onOpen: (playlist: Playlist) => void;
+  onChanged: () => void;
+};
+
+export function PlaylistList({ music, onOpen, onChanged }: ListProps) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => listPlaylists().then(setPlaylists, (error) => setError(String(error)));
-  useEffect(() => void load(), []);
+  const load = useCallback(
+    () => listPlaylists(music).then(setPlaylists, (error) => setError(String(error))),
+    [music],
+  );
+  useEffect(() => void load(), [load]);
 
   async function create(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await createPlaylist(name);
+      await createPlaylist(name, music);
       setName("");
       await load();
+      onChanged();
     } catch (error) {
       setError(String(error));
     }
@@ -54,19 +66,27 @@ export function PlaylistList({ onOpen }: { onOpen: (playlist: Playlist) => void 
       </div>
       {error && <p className="error">{error}</p>}
       {playlists?.length === 0 && (
-        <p className="muted">No playlists yet. Create one, or import yours in the settings.</p>
+        <p className="muted">
+          {music
+            ? "No playlists yet. Create one, or move one over from Chompy."
+            : "No playlists yet. Create one, or import yours in the settings."}
+        </p>
       )}
-      <ul className="videos grid">
+      <ul className={music ? "videos cards" : "videos grid"}>
         {playlists?.map((playlist) => (
           <li key={playlist.id}>
             <button type="button" className="video stack" onClick={() => onOpen(playlist)}>
               <span className="thumbnail">
                 {playlist.cover ? (
-                  <img src={thumbnail(playlist.cover)} alt="" loading="lazy" />
+                  <img
+                    src={picture({ id: playlist.cover, cover: playlist.picture }, 320)}
+                    alt=""
+                    loading="lazy"
+                  />
                 ) : (
                   <Icon name="playlist" />
                 )}
-                <span className="badge">{count(playlist.count, "video")}</span>
+                <span className="badge">{count(playlist.count, music ? "song" : "video")}</span>
               </span>
               <span className="text">
                 <span className="title">{playlist.name}</span>
@@ -85,11 +105,14 @@ type PageProps = {
   version: number;
   onOpen: (video: Video, queue: Video[]) => void;
   onSave: (video: Video) => void;
+  /** After the playlist itself was renamed, moved or deleted. */
+  onChanged: () => void;
   onLeave: () => void;
 };
 
-export function PlaylistPage({ playlist, version, onOpen, onSave, onLeave }: PageProps) {
-  const { id } = playlist;
+export function PlaylistPage(props: PageProps) {
+  const { playlist, version, onOpen, onSave, onChanged, onLeave } = props;
+  const { id, music } = playlist;
   const [name, setName] = useState(playlist.name);
   const [draft, setDraft] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -130,16 +153,50 @@ export function PlaylistPage({ playlist, version, onOpen, onSave, onLeave }: Pag
       if (wanted !== name) await renamePlaylist(id, wanted);
       setName(wanted);
       setDraft(null);
+      onChanged();
     });
   }
 
+  const List = music ? Songs : Videos;
   return (
     <section>
       <div className="toolbar">
         {draft === null ? (
           <>
             <h1>{name}</h1>
-            <span className="muted">{videos && count(videos.length, "video")}</span>
+            <span className="muted">
+              {videos && count(videos.length, music ? "song" : "video")}
+            </span>
+            {music && videos && videos.length > 0 && (
+              <>
+                <button type="button" onClick={() => onOpen(videos[0], videos)}>
+                  Play
+                </button>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => {
+                    const mixed = shuffled(videos);
+                    onOpen(mixed[0], mixed);
+                  }}
+                >
+                  Shuffle
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="quiet"
+              onClick={() =>
+                void run(async () => {
+                  await movePlaylist(id, !music);
+                  onChanged();
+                  onLeave();
+                })
+              }
+            >
+              {music ? "Move to Chompy" : "Move to ChompyMusic"}
+            </button>
             <button type="button" className="quiet" onClick={() => setDraft(name)}>
               Rename
             </button>
@@ -151,6 +208,7 @@ export function PlaylistPage({ playlist, version, onOpen, onSave, onLeave }: Pag
                 if (!deleting) return setDeleting(true);
                 void run(async () => {
                   await deletePlaylist(id);
+                  onChanged();
                   onLeave();
                 });
               }}
@@ -179,10 +237,10 @@ export function PlaylistPage({ playlist, version, onOpen, onSave, onLeave }: Pag
       </div>
       {error && <p className="error">{error}</p>}
       {videos?.length === 0 && (
-        <p className="muted">This playlist is empty. Use the plus on a video to add it.</p>
+        <p className="muted">This playlist is empty. Use the plus on a {music ? "song" : "video"} to add it.</p>
       )}
       {videos && (
-        <Videos
+        <List
           layout="rows"
           videos={videos}
           untitled={completing ? "Loading title…" : undefined}

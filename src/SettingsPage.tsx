@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { clearHistory, count, importLibrary, openExportPage, type ImportSummary } from "./api";
+import { LAST_REFRESH } from "./Recommended";
 import { UpdateSettings } from "./Updates";
 import { ACCENTS, type Accent, type Theme } from "./settings";
 
@@ -10,11 +11,42 @@ type Props = {
   onAccent: (accent: Accent) => void;
   recommendations: boolean;
   onRecommendations: (on: boolean) => void;
+  /** The floating player of ChompyMusic. */
+  overlay: boolean;
+  onOverlay: (on: boolean) => void;
+  similar: boolean;
+  onSimilar: (on: boolean) => void;
   updates: boolean;
   onUpdates: (on: boolean) => void;
   onImported: () => void;
   onLegal: () => void;
 };
+
+type SwitchProps = {
+  label: string;
+  text: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+};
+
+function Switch({ label, text, checked, onChange }: SwitchProps) {
+  return (
+    <div className="switch-row">
+      <div>
+        <strong>{label}</strong>
+        <p className="muted">{text}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        className="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+      />
+    </div>
+  );
+}
 
 const THEMES: [Theme, string][] = [
   ["system", "System"],
@@ -136,6 +168,7 @@ export default function SettingsPage(props: Props) {
         </div>
         <p className="muted">
           Adds a switch to Home that shows videos related to what you watch and search from now on.
+          ChompyMusic does the same with songs and keeps the two apart.
           Your history stays on this computer.
         </p>
         <button
@@ -145,12 +178,28 @@ export default function SettingsPage(props: Props) {
           onClick={() =>
             void clearHistory().then(() => {
               setCleared(true);
-              localStorage.removeItem("recommendations-refreshed");
+              for (const key of Object.values(LAST_REFRESH)) localStorage.removeItem(key);
             })
           }
         >
           {cleared ? "History cleared" : "Clear history"}
         </button>
+      </div>
+
+      <div className="card">
+        <h2>ChompyMusic</h2>
+        <Switch
+          label="Floating mini player"
+          checked={props.overlay}
+          onChange={props.onOverlay}
+          text="While a song is loaded and you use another window, a small player stays on top. Point at it to skip, move within the song or return to Chompy. Drag it wherever you like."
+        />
+        <Switch
+          label="Keep playing similar songs"
+          checked={props.similar}
+          onChange={props.onSimilar}
+          text="When a song or playlist ends, songs that go well with it follow."
+        />
       </div>
 
       <UpdateSettings enabled={props.updates} onEnabled={props.onUpdates} />

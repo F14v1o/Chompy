@@ -122,7 +122,7 @@ impl Tools {
 pub const ONLY_VIDEOS: [&str; 7] = [
     "--ytdl=no",
     "--demuxer=lavf",
-    "--demuxer-lavf-o-append=format_whitelist=mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegvideo",
+    "--demuxer-lavf-o-append=format_whitelist=mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegvideo,mp3,ogg,flac,wav,aac",
     "--demuxer-lavf-o-append=protocol_whitelist=file,http,tcp",
     "--ordered-chapters=no",
     "--access-references=no",

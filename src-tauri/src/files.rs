@@ -25,6 +25,9 @@ use crate::{
 };
 
 pub const EXTENSIONS: [&str; 8] = ["mp4", "mkv", "webm", "mov", "m4v", "avi", "mpg", "ts"];
+pub const MUSIC_EXTENSIONS: [&str; 7] = ["m4a", "mp3", "opus", "ogg", "flac", "wav", "aac"];
+/// The folder for songs inside the folder.
+const MUSIC: &str = "Music";
 /// Folders inside the folder are fine, but not endlessly nested ones.
 const MAX_DEPTH: usize = 3;
 
@@ -40,6 +43,8 @@ pub struct LocalVideo {
     /// A small preview as a `data:` URL. Missing until it was made.
     pub picture: Option<String>,
     pub size: u64,
+    /// Whether it belongs to ChompyMusic.
+    pub music: bool,
 }
 
 struct Entry {
@@ -55,10 +60,16 @@ impl Folder {
         Ok(Self(videos.join("Chompy")))
     }
 
-    pub fn create(&self) -> std::result::Result<&Path, String> {
-        fs::create_dir_all(&self.0)
-            .map_err(|error| format!("The folder for videos could not be created: {error}"))?;
-        Ok(&self.0)
+    /// The folder for videos, or the one for songs inside of it.
+    pub fn create(&self, music: bool) -> std::result::Result<PathBuf, String> {
+        let folder = if music {
+            self.0.join(MUSIC)
+        } else {
+            self.0.clone()
+        };
+        fs::create_dir_all(&folder)
+            .map_err(|error| format!("The folder could not be created: {error}"))?;
+        Ok(folder)
     }
 
     /// The full path of a listed video. Refuses anything outside of the folder.
@@ -66,30 +77,33 @@ impl Folder {
         let file = Path::new(file);
         let inside = file.components().all(|c| matches!(c, Component::Normal(_)));
         let path = self.0.join(file);
-        (inside && is_video(file) && path.is_file()).then_some(path)
+        (inside && is_playable(file) && path.is_file()).then_some(path)
     }
 
-    /// The downloaded copy of a video, if there is one.
-    pub fn downloaded(&self, video_id: &str) -> Option<PathBuf> {
+    /// The downloaded copy of a video or song, if there is one.
+    pub fn downloaded(&self, video_id: &str, music: bool) -> Option<PathBuf> {
         let entries = self.scan();
-        let entry = entries.iter().find(|e| id_in(&e.file) == Some(video_id))?;
+        let entry = entries
+            .iter()
+            .find(|e| id_in(&e.file) == Some(video_id) && is_music(&e.file) == music)?;
         self.path(&entry.file)
     }
 
-    /// Copies a video into the folder without replacing another one.
-    pub fn add(&self, source: &Path) -> io::Result<()> {
+    /// Copies a file into the folder without replacing another one.
+    pub fn add(&self, source: &Path, music: bool) -> io::Result<()> {
         let name = source.file_name().unwrap_or_default();
-        if source.parent() == Some(&self.0) {
+        let folder = self.create(music).map_err(io::Error::other)?;
+        if source.parent() == Some(&folder) {
             return Ok(());
         }
         let stem = source.file_stem().unwrap_or_default().to_string_lossy();
         let extension = source.extension().unwrap_or_default().to_string_lossy();
-        let mut target = self.0.join(name);
+        let mut target = folder.join(name);
         for number in 2.. {
             if !target.exists() {
                 break;
             }
-            target = self.0.join(format!("{stem} ({number}).{extension}"));
+            target = folder.join(format!("{stem} ({number}).{extension}"));
         }
         // An unfinished copy must not look like a video.
         let partial = target.with_extension("copying");
@@ -121,7 +135,7 @@ impl Folder {
             };
             if info.is_dir() && depth > 1 {
                 self.scan_folder(&path, depth - 1, entries);
-            } else if info.is_file() && is_video(&path) {
+            } else if info.is_file() && is_playable(&path) {
                 // Names that are not valid text cannot be sent to the interface.
                 let Some(file) = path.strip_prefix(&self.0).ok().and_then(Path::to_str) else {
                     continue;
@@ -138,12 +152,28 @@ impl Folder {
     }
 }
 
-fn is_video(path: &Path) -> bool {
+fn is_playable(path: &Path) -> bool {
     let extension = path.extension().and_then(OsStr::to_str);
     let hidden = path
         .file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with('.'));
-    !hidden && extension.is_some_and(|ext| EXTENSIONS.contains(&ext.to_lowercase().as_str()))
+    !hidden
+        && extension.is_some_and(|extension| {
+            let extension = extension.to_lowercase();
+            EXTENSIONS.contains(&extension.as_str()) || is_music_extension(&extension)
+        })
+}
+
+fn is_music_extension(extension: &str) -> bool {
+    MUSIC_EXTENSIONS.contains(&extension)
+}
+
+/// Songs are sound files, and everything in the folder for songs.
+fn is_music(file: &str) -> bool {
+    let path = Path::new(file);
+    let extension = path.extension().and_then(OsStr::to_str);
+    extension.is_some_and(|extension| is_music_extension(&extension.to_lowercase()))
+        || path.components().next() == Some(Component::Normal(OsStr::new(MUSIC)))
 }
 
 /// The video ID in "Title [abc_DEF-123].mp4".
@@ -164,10 +194,10 @@ fn title_of(file: &str) -> String {
 
 impl Library {
     /// Keeps what is known about a video, because its file only has the title.
-    pub fn remember_download(&self, video: &Video) -> Result<()> {
+    pub fn remember_download(&self, video: &Video, music: bool) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO downloads (video_id, video) VALUES (?1, ?2)",
-            params![video.id, json!(video).to_string()],
+            "INSERT OR REPLACE INTO downloads (video_id, music, video) VALUES (?1, ?2, ?3)",
+            params![video.id, music, json!(video).to_string()],
         )?;
         Ok(())
     }
@@ -176,7 +206,7 @@ impl Library {
         let entries = folder.scan();
         let connection = self.0.lock().unwrap();
         let mut downloads =
-            connection.prepare("SELECT video FROM downloads WHERE video_id = ?1")?;
+            connection.prepare("SELECT video FROM downloads WHERE video_id = ?1 AND music = ?2")?;
         let mut previews = connection.prepare(
             "SELECT duration, picture FROM previews
              WHERE file = ?1 AND size = ?2 AND modified = ?3",
@@ -189,7 +219,10 @@ impl Library {
         } in entries
         {
             let id = id_in(&file).unwrap_or_default();
-            let known: Option<String> = downloads.query_row([id], |row| row.get(0)).optional()?;
+            let music = is_music(&file);
+            let known: Option<String> = downloads
+                .query_row(params![id, music], |row| row.get(0))
+                .optional()?;
             let known = known.and_then(|video| serde_json::from_str::<Video>(&video).ok());
             let preview: Option<(Option<f64>, String)> = previews
                 .query_row(params![file, size as i64, modified], |row| {
@@ -204,6 +237,7 @@ impl Library {
                 duration: None,
                 live: false,
                 published: None,
+                cover: None,
             });
             let (duration, picture) = preview.unzip();
             video.duration = duration.flatten().or(video.duration);
@@ -212,6 +246,7 @@ impl Library {
                 video,
                 picture,
                 size,
+                music,
             });
         }
         Ok(videos)
@@ -303,7 +338,7 @@ mod tests {
         fs::write(folder.0.join("notes.txt"), "x").unwrap();
 
         assert_eq!(folder.scan().len(), 1);
-        assert!(folder.downloaded("abc_DEF-123").is_some());
+        assert!(folder.downloaded("abc_DEF-123", false).is_some());
         assert!(folder.path("trips/a [abc_DEF-123].MP4").is_some());
         assert!(folder.path("../secret.mp4").is_none());
         assert!(folder
@@ -311,10 +346,21 @@ mod tests {
             .is_none());
         assert!(folder.path("notes.txt").is_none());
 
-        folder.add(&root.join("secret.mp4")).unwrap();
-        folder.add(&root.join("secret.mp4")).unwrap();
+        folder.add(&root.join("secret.mp4"), false).unwrap();
+        folder.add(&root.join("secret.mp4"), false).unwrap();
         assert!(folder.path("secret (2).mp4").is_some());
         assert_eq!(folder.scan().len(), 3);
+
+        // A song does not stand in for the video it comes from.
+        assert!(folder.downloaded("abc_DEF-123", true).is_none());
+        fs::write(root.join("Song [abc_DEF-124].m4a"), "x").unwrap();
+        folder
+            .add(&root.join("Song [abc_DEF-124].m4a"), true)
+            .unwrap();
+        assert!(folder.downloaded("abc_DEF-124", true).is_some());
+        assert!(folder.downloaded("abc_DEF-124", false).is_none());
+        assert!(is_music("trips/own.MP3") && is_music("Music/clip.webm"));
+        assert!(!is_music("trips/clip.webm"));
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { formatAge, formatTime, type LocalVideo, type Video } from "./api";
 import Icon from "./Icons";
 
-type Props = {
+export type ListProps = {
   videos: (Video | LocalVideo)[];
   /** A grid fits as many videos in a row as the window allows, rows show one each. */
   layout: "grid" | "rows";
@@ -16,6 +16,8 @@ type Props = {
 };
 
 export const thumbnail = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+/** Smaller, but without black bars, which would show in a square. */
+export const barlessThumbnail = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
 /** Without a connection, downloads fall back to a frame of the video. */
 function Thumbnail({ video }: { video: Video | LocalVideo }) {
@@ -32,7 +34,7 @@ function Thumbnail({ video }: { video: Video | LocalVideo }) {
   );
 }
 
-export default function Videos(props: Props) {
+export default function Videos(props: ListProps) {
   const { videos, layout, untitled, onOpen, onSave, onRemove } = props;
   const removeLabel = props.removeLabel ?? "Remove from playlist";
   return (

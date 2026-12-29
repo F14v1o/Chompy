@@ -1,48 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  control,
-  formatDate,
-  play,
-  rememberVideo,
-  setVideoBounds,
-  stop,
-  type Channel,
-  type PlayerStatus,
-} from "./api";
+import { control, formatDate, rememberVideo, setVideoBounds, type Channel } from "./api";
 import { SubscribeButton } from "./Channels";
-import Controls, { type Playback } from "./Controls";
+import Controls from "./Controls";
 import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
+import { togglePlay, usePlayer, type Target } from "./player";
 import { SavePanel } from "./Save";
 import { useStored } from "./settings";
-import WindowControls from "./WindowControls";
-
-/** Everything but the ID is unknown at first when a link was pasted. */
-export type WatchTarget = {
-  id: string;
-  /** Set for videos from the folder. */
-  file?: string;
-  /** Set for videos of a session of watching together. */
-  shared?: string;
-  title?: string;
-  channel?: string | null;
-  channelId?: string | null;
-  duration?: number | null;
-  live?: boolean;
-  published?: number | null;
-};
-/** What is known once the video has loaded. */
-type Details = {
-  title: string | null;
-  channel: string | null;
-  channelId: string | null;
-  published: number | null;
-};
 
 type Props = {
-  target: WatchTarget;
+  target: Target;
   /** Whether this video may count for recommendations. */
   remember: boolean;
   isSubscribed: (channelId: string) => boolean;
@@ -68,45 +36,18 @@ const HIDE_CONTROLS_AFTER = 2500;
 
 export default function Watch(props: Props) {
   const { target, mini, covered, locked, onBack, onMini, onExpand } = props;
-  const [status, setStatus] = useState<PlayerStatus>({ state: "loading" });
-  const [playback, setPlayback] = useState<Playback>({});
-  const [details, setDetails] = useState<Details | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [saving, setSaving] = useState(false);
-  /** Files only exist in one quality. */
-  const [stored, setStored] = useState(false);
-  const [volume, setVolume] = useStored<number>("volume", 100);
   const [quality, setQuality] = useStored<number>("quality", 1080);
 
   const stage = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number>(undefined);
-  const speed = playback.speed ?? 1;
-  // Clicks on the video arrive through listeners that are set up only once.
-  const onDoubleClick = useRef<() => void>(undefined);
-
-  const start = useCallback(
-    async (maxHeight: number, seconds: number) => {
-      setStatus({ state: "loading" });
-      try {
-        const local = await play(target, { maxHeight, volume, speed, start: seconds });
-        setStored(local);
-      } catch (error) {
-        setStatus({ state: "error", message: String(error) });
-      }
-    },
-    [target, volume, speed],
-  );
-
   const toggleFullscreen = useCallback(async () => {
     const appWindow = getCurrentWindow();
     await appWindow.setFullscreen(!(await appWindow.isFullscreen()));
   }, []);
-
-  useEffect(() => {
-    onDoubleClick.current = mini ? onExpand : () => void toggleFullscreen();
-  });
 
   const showControls = useCallback(() => {
     setControlsVisible(true);
@@ -114,38 +55,31 @@ export default function Watch(props: Props) {
     hideTimer.current = window.setTimeout(() => setControlsVisible(false), HIDE_CONTROLS_AFTER);
   }, []);
 
-  // Playback belongs to this view: it starts and stops with it.
+  const player = usePlayer(target, "video", (message) => {
+    if (message === "mouse") showControls();
+    if (message === "fullscreen") {
+      if (mini) onExpand();
+      else void toggleFullscreen();
+    }
+    if (message === "escape") void getCurrentWindow().setFullscreen(false);
+  });
+  const { status, playback, details, stored, volume, paused, start, whenReady } = player;
+
   useEffect(() => {
-    const listeners = [
-      listen<PlayerStatus>("player-status", (event) => setStatus(event.payload)),
-      listen<Details>("player-details", (event) => setDetails(event.payload)),
-      listen<{ name: string; value: unknown }>("player-property", ({ payload }) => {
-        setPlayback((current) => ({ ...current, [payload.name]: payload.value ?? undefined }));
-      }),
-      listen<string>("player-message", async ({ payload }) => {
-        if (payload === "mouse") showControls();
-        if (payload === "fullscreen") onDoubleClick.current?.();
-        if (payload === "escape") void getCurrentWindow().setFullscreen(false);
-      }),
-      // Fullscreen can also end through the window manager.
-      getCurrentWindow().onResized(async () => {
-        setFullscreen(await getCurrentWindow().isFullscreen());
-      }),
-    ];
-    void Promise.all(listeners).then(() => start(quality, 0));
+    // Fullscreen can also end through the window manager.
+    const listener = getCurrentWindow().onResized(async () => {
+      setFullscreen(await getCurrentWindow().isFullscreen());
+    });
+    const cancel = whenReady(() => void start(quality, 0));
     return () => {
-      for (const listener of listeners) void listener.then((unlisten) => unlisten());
+      cancel();
+      void listener.then((unlisten) => unlisten());
       clearTimeout(hideTimer.current);
-      void stop();
       void getCurrentWindow().setFullscreen(false);
     };
     // Runs once per video. `App` remounts this view for another one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (playback.volume !== undefined) setVolume(playback.volume);
-  }, [playback.volume, setVolume]);
 
   // The video is a native window on top of the page, so it has to follow the layout.
   const ready = status.state === "ready";
@@ -233,43 +167,28 @@ export default function Watch(props: Props) {
     };
 
   const layout = mini ? "watch mini glass" : fullscreen ? "watch fullscreen" : "watch";
-  const paused = playback.pause === true || playback["eof-reached"] === true;
 
   const isKnown = Boolean(title);
   useEffect(() => {
     if (!props.remember || !target.id || !ready || !title) return;
-    rememberVideo({
-      id: target.id,
-      title,
-      channel: channelName ?? null,
-      channelId: channelId ?? null,
-      duration: null,
-      live: false,
-      published: null,
-    }).catch(console.warn);
+    rememberVideo(
+      {
+        id: target.id,
+        title,
+        channel: channelName ?? null,
+        channelId: channelId ?? null,
+        duration: null,
+        live: false,
+        published: null,
+      },
+      false,
+    ).catch(console.warn);
     // Once per video, as soon as it plays and has a title.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.remember, ready, isKnown]);
 
   return (
     <main className={layout} aria-label="Video" onMouseMove={showControls}>
-      {!fullscreen && !mini && (
-        <div className="watchbar" data-tauri-drag-region="deep">
-          <button type="button" className="back" onClick={onBack}>
-            <Icon name="back" /> Back
-          </button>
-          <button
-            type="button"
-            className="back"
-            title="Mini player (I)"
-            aria-label="Mini player"
-            onClick={onMini}
-          >
-            <Icon name="mini" />
-          </button>
-          <WindowControls />
-        </div>
-      )}
       <div className="stage" ref={stage}>
         {status.state === "loading" && <p>Loading video…</p>}
         {status.state === "error" && (
@@ -288,10 +207,7 @@ export default function Watch(props: Props) {
             className="round"
             aria-label={paused ? "Play" : "Pause"}
             disabled={!ready || locked}
-            onClick={() => {
-              if (playback["eof-reached"]) control({ type: "seekTo", seconds: 0 });
-              if (!playback["eof-reached"] || playback.pause) control({ type: "togglePause" });
-            }}
+            onClick={() => togglePlay(playback)}
           >
             <Icon name={paused ? "play" : "pause"} />
           </button>
@@ -370,7 +286,7 @@ export default function Watch(props: Props) {
             />
           )}
           {/* A menu on top of the page would disappear behind the video, so this opens below. */}
-          {saving && video && <SavePanel video={video} />}
+          {saving && video && <SavePanel video={video} mode="video" />}
         </div>
       )}
     </main>

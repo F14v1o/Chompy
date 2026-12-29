@@ -1,20 +1,60 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { loadRecommendations, refreshRecommendations, type Video } from "./api";
+import { loadRecommendations, refreshRecommendations, type Mode, type Video } from "./api";
 import Videos from "./Videos";
 
 const REFRESH_AFTER_MINUTES = 60;
-const LAST_REFRESH = "recommendations-refreshed";
+/** When each half of the app last got new suggestions. */
+export const LAST_REFRESH = {
+  video: "recommendations-refreshed",
+  music: "music-recommendations-refreshed",
+};
 
 /** Also works if the page was closed in the meantime. */
-let running: Promise<boolean> | null = null;
-function refreshOnce(): Promise<boolean> {
-  running ??= refreshRecommendations()
+const running: { [mode in Mode]?: Promise<boolean> } = {};
+function refreshOnce(mode: Mode): Promise<boolean> {
+  return (running[mode] ??= refreshRecommendations(mode === "music")
     .then((found) => {
-      if (found) localStorage.setItem(LAST_REFRESH, String(Date.now()));
+      if (found) localStorage.setItem(LAST_REFRESH[mode], String(Date.now()));
       return found;
     })
-    .finally(() => (running = null));
-  return running;
+    .finally(() => delete running[mode]));
+}
+
+/** Suggestions that renew themselves when they are old. */
+export function useRecommendations(mode: Mode, enabled = true) {
+  const [videos, setVideos] = useState<Video[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    setMessage(null);
+    try {
+      const found = await refreshOnce(mode);
+      setVideos(await loadRecommendations(mode === "music"));
+      if (!found) {
+        const some = mode === "music" ? "Play a few songs" : "Watch a few videos";
+        setMessage(`Nothing found. ${some} first, or try again later.`);
+      }
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setRefreshing(false);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    void loadRecommendations(mode === "music").then((known) => {
+      setVideos(known);
+      const age = Date.now() - Number(localStorage.getItem(LAST_REFRESH[mode]));
+      // After the first songs, the list is still short and gets better quickly.
+      const few = mode === "music" ? 20 : 1;
+      if (known.length < few || age > REFRESH_AFTER_MINUTES * 60_000) void refresh();
+    });
+  }, [mode, enabled, refresh]);
+
+  return { videos, refreshing, message, refresh };
 }
 
 type Props = {
@@ -25,31 +65,7 @@ type Props = {
 
 /** Suggestions based on what was watched and searched on this computer. */
 export default function Recommended({ heading, onOpen, onSave }: Props) {
-  const [videos, setVideos] = useState<Video[] | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    setMessage(null);
-    try {
-      const found = await refreshOnce();
-      setVideos(await loadRecommendations());
-      if (!found) setMessage("Nothing found. Watch a few videos first, or try again later.");
-    } catch (error) {
-      setMessage(String(error));
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadRecommendations().then((known) => {
-      setVideos(known);
-      const age = Date.now() - Number(localStorage.getItem(LAST_REFRESH));
-      if (known.length === 0 || age > REFRESH_AFTER_MINUTES * 60_000) void refresh();
-    });
-  }, [refresh]);
+  const { videos, refreshing, message, refresh } = useRecommendations("video");
 
   return (
     <section>

@@ -85,10 +85,12 @@ type Props = {
   session: Session;
   profile: Profile;
   onProfile: () => void;
+  /** Whether it is about listening, in ChompyMusic. */
+  music: boolean;
   onWatch: (media: Media) => void;
 };
 
-export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
+export function SessionPage({ session, profile, music, onProfile, onWatch }: Props) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -106,7 +108,7 @@ export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
   const message = error ?? session.message;
   return (
     <section className="narrow settings">
-      <h1>Watch together</h1>
+      <h1>{music ? "Listen together" : "Watch together"}</h1>
       {message && <p className="error">{message}</p>}
 
       {state === "off" && (
@@ -114,8 +116,8 @@ export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
           <div className="card">
             <h2>Start a session</h2>
             <p className="muted">
-              You get a code for up to four friends. You choose the video, and it plays at the same
-              time for everyone.
+              You get a code for up to four friends. You choose the {music ? "songs" : "video"}, and{" "}
+              {music ? "they play" : "it plays"} at the same time for everyone.
             </p>
             <button type="button" onClick={() => begin()}>
               Get a code
@@ -187,8 +189,8 @@ export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
               </button>
             </div>
             <p className="muted">
-              Your friends open Watch together in Chompy and enter this code. It works until the
-              session ends.
+              Your friends open Watch together or Listen together and enter this code. It works for
+              videos and songs until the session ends.
             </p>
           </div>
           <div className="card">
@@ -200,7 +202,7 @@ export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
                   <span className="label">
                     {member.name}
                     {member.id === session.you && " (you)"}
-                    {member.id === room.leader && <small>Leads and chooses the videos</small>}
+                    {member.id === room.leader && <small>Leads and chooses what plays</small>}
                   </span>
                   {member.id === session.you && <AskButton session={session} />}
                 </li>
@@ -211,16 +213,16 @@ export function SessionPage({ session, profile, onProfile, onWatch }: Props) {
           {room.media ? (
             <div className="card">
               <h2>Now playing</h2>
-              <p>{room.media.title || "A video"}</p>
+              <p>{room.media.title || (room.media.music ? "A song" : "A video")}</p>
               <button type="button" onClick={() => onWatch(room.media!)}>
-                Watch
+                {room.media.music ? "Listen" : "Watch"}
               </button>
             </div>
           ) : (
             <p className="muted">
               {session.you === room.leader
-                ? "Open any video, also one of your own under Downloads, and it starts for everyone."
-                : "As soon as the leader opens a video, it starts here."}
+                ? "Open any video or song, also your own under Downloads, and it starts for everyone."
+                : "As soon as the leader opens a video or song, it starts here."}
             </p>
           )}
         </>

@@ -34,6 +34,8 @@ pub enum State {
 
 struct Job {
     video: Video,
+    /// Only the sound, for ChompyMusic.
+    music: bool,
     max_height: u32,
     state: State,
 }
@@ -54,6 +56,7 @@ struct Inner {
 #[derive(Serialize)]
 pub struct Download {
     video: Video,
+    music: bool,
     #[serde(flatten)]
     state: State,
 }
@@ -63,14 +66,17 @@ impl Downloads {
         let inner = self.0.lock().unwrap();
         let downloads = inner.jobs.values().map(|job| Download {
             video: job.video.clone(),
+            music: job.music,
             state: job.state.clone(),
         });
         downloads.collect()
     }
 
-    fn cancel(&self, video_id: &str) {
+    fn cancel(&self, video_id: &str, music: bool) {
         let mut inner = self.0.lock().unwrap();
-        inner.jobs.retain(|_, job| job.video.id != video_id);
+        inner
+            .jobs
+            .retain(|_, job| job.video.id != video_id || job.music != music);
         let abandoned = inner
             .running
             .as_ref()
@@ -114,32 +120,34 @@ fn end(child: &mut Child) {
 }
 
 /// Stops a download or removes a failed one from the list.
-pub fn cancel(app: &AppHandle, video_id: &str) {
-    app.state::<Downloads>().cancel(video_id);
-    if let Ok(folder) = unfinished_folder(app) {
+pub fn cancel(app: &AppHandle, video_id: &str, music: bool) {
+    app.state::<Downloads>().cancel(video_id, music);
+    if let Ok(folder) = unfinished_folder(app, music) {
         remove_unfinished(&folder, video_id);
     }
     changed(app);
 }
 
-fn unfinished_folder(app: &AppHandle) -> Result<PathBuf, String> {
+fn unfinished_folder(app: &AppHandle, music: bool) -> Result<PathBuf, String> {
     let cache = app.path().app_cache_dir();
-    Ok(cache.map_err(|error| error.to_string())?.join("downloads"))
+    let name = if music { "songs" } else { "downloads" };
+    Ok(cache.map_err(|error| error.to_string())?.join(name))
 }
 
 fn changed(app: &AppHandle) {
     let _ = app.emit("downloads-changed", ());
 }
 
-pub fn start(app: &AppHandle, video: Video, max_height: u32) {
+pub fn start(app: &AppHandle, video: Video, music: bool, max_height: u32) {
     let downloads = app.state::<Downloads>();
     let mut inner = downloads.0.lock().unwrap();
     let id = &video.id;
     // Starting a failed one again replaces it.
+    let same = |job: &Job| &job.video.id == id && job.music == music;
     inner
         .jobs
-        .retain(|_, job| &job.video.id != id || !matches!(job.state, State::Failed { .. }));
-    if inner.jobs.values().any(|job| &job.video.id == id) {
+        .retain(|_, job| !same(job) || !matches!(job.state, State::Failed { .. }));
+    if inner.jobs.values().any(same) {
         return;
     }
     inner.last += 1;
@@ -149,6 +157,7 @@ pub fn start(app: &AppHandle, video: Video, max_height: u32) {
         key,
         Job {
             video,
+            music,
             max_height,
             state,
         },
@@ -174,10 +183,10 @@ fn work(app: &AppHandle) {
             inner.working = false;
             return;
         };
-        let (video, max_height) = (job.video.clone(), job.max_height);
+        let (video, music, max_height) = (job.video.clone(), job.music, job.max_height);
         drop(inner);
 
-        match run(app, key, &video, max_height) {
+        match run(app, key, &video, music, max_height) {
             Ok(()) => drop(downloads.0.lock().unwrap().jobs.remove(&key)),
             Err(message) => drop(downloads.set_state(key, State::Failed { message })),
         }
@@ -185,18 +194,31 @@ fn work(app: &AppHandle) {
     }
 }
 
-fn run(app: &AppHandle, key: u64, video: &Video, max_height: u32) -> Result<(), String> {
+fn run(
+    app: &AppHandle,
+    key: u64,
+    video: &Video,
+    music: bool,
+    max_height: u32,
+) -> Result<(), String> {
     let downloads = app.state::<Downloads>();
     let tools = tools::locate().ok_or("A program needed for downloading is missing.")?;
     let folder = app.state::<Folder>();
-    let unfinished = unfinished_folder(app)?;
+    let unfinished = unfinished_folder(app, music)?;
     fs::create_dir_all(&unfinished).map_err(|error| error.to_string())?;
     if !downloads.set_state(key, State::Running { percent: 0.0 }) {
         return Ok(());
     }
     changed(app);
 
-    let mut command = command(&tools, video, max_height, folder.create()?, &unfinished);
+    let mut command = command(
+        &tools,
+        video,
+        music,
+        max_height,
+        &folder.create(music)?,
+        &unfinished,
+    );
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command
@@ -244,7 +266,7 @@ fn run(app: &AppHandle, key: u64, video: &Video, max_height: u32) -> Result<(), 
         remove_unfinished(&unfinished, &video.id);
         return Ok(());
     }
-    if folder.downloaded(&video.id).is_none() {
+    if folder.downloaded(&video.id, music).is_none() {
         let reason = errors.lines().rev().find_map(tools::readable_error);
         return Err(match (reason, status.is_some_and(|s| s.success())) {
             (Some(reason), _) => reason,
@@ -254,13 +276,14 @@ fn run(app: &AppHandle, key: u64, video: &Video, max_height: u32) -> Result<(), 
     }
     let library = app.state::<Library>();
     library
-        .remember_download(video)
+        .remember_download(video, music)
         .map_err(|error| error.to_string())
 }
 
 fn command(
     tools: &Tools,
     video: &Video,
+    music: bool,
     max_height: u32,
     folder: &Path,
     unfinished: &Path,
@@ -269,6 +292,16 @@ fn command(
     // Without ffmpeg, picture and sound cannot be joined. Some videos also
     // exist in one piece, but only in low quality.
     match &tools.ffmpeg {
+        // Sound comes in one piece. MPEG-4 plays almost everywhere.
+        ffmpeg if music => {
+            command.args(["--format", "ba[ext=m4a]/ba/b"]);
+            match ffmpeg {
+                Some(ffmpeg) => command
+                    .args(["--embed-metadata", "--ffmpeg-location"])
+                    .arg(ffmpeg),
+                None => command.args(["--fixup", "never"]),
+            }
+        }
         Some(ffmpeg) => command
             .args(["--format", "bv*+ba/b", "--merge-output-format", "mp4/mkv"])
             .arg("--ffmpeg-location")
@@ -276,9 +309,12 @@ fn command(
         None => command.args(["--format", "b", "--fixup", "never"]),
     };
     // H.264 and AAC play almost everywhere, which matters for files.
-    let order = format!("res:{max_height},vcodec:h264,acodec:aac");
+    if !music {
+        let order = format!("res:{max_height},vcodec:h264,acodec:aac");
+        command.args(["--format-sort", &order]);
+    }
     command
-        .args(["--format-sort", &order, "--match-filters", "!is_live"])
+        .args(["--match-filters", "!is_live"])
         .args(["--no-playlist", "--no-mtime", "--windows-filenames"])
         .args(["--output", "%(title).120B [%(id)s].%(ext)s"])
         .args(["--encoding", "utf-8", "--newline", "--progress"])

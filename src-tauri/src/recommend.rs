@@ -16,6 +16,7 @@ use ureq::Agent;
 use crate::{
     feed,
     library::Library,
+    music,
     videos::{self, Video},
 };
 
@@ -28,6 +29,8 @@ const WORKERS: usize = 2;
 const PAUSE: Duration = Duration::from_millis(300);
 const MAX_PER_CHANNEL: usize = 4;
 const MAX_RESULTS: usize = 80;
+/// How many songs a playlist adds when little was played yet.
+const PLAYLIST_SEEDS: u32 = 6;
 /// Longer than most Shorts, which lists do not always mark.
 const MIN_SECONDS: f64 = 62.0;
 
@@ -37,29 +40,58 @@ fn now() -> i64 {
 }
 
 impl Library {
-    pub fn remember_video(&self, video: &Video) -> Result<()> {
+    pub fn remember_video(&self, video: &Video, music: bool) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "INSERT INTO history (video_id, title, channel, channel_id, watched_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (video_id) DO UPDATE SET watched_at = excluded.watched_at",
+            "INSERT INTO history
+                 (video_id, music, title, channel, channel_id, duration, cover, watched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT DO UPDATE SET
+                 watched_at = excluded.watched_at,
+                 duration = coalesce(excluded.duration, duration),
+                 cover = coalesce(excluded.cover, cover)",
             params![
                 video.id,
+                music,
                 video.title,
                 video.channel,
                 video.channel_id,
+                video.duration,
+                video.cover,
                 now()
             ],
         )?;
         Ok(())
     }
 
-    pub fn remember_search(&self, query: &str) -> Result<()> {
+    pub fn remember_search(&self, query: &str, music: bool) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "INSERT INTO searches (query, searched_at) VALUES (?1, ?2)
-             ON CONFLICT (query) DO UPDATE SET searched_at = excluded.searched_at",
-            params![query, now()],
+            "INSERT INTO searches (query, music, searched_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT DO UPDATE SET searched_at = excluded.searched_at",
+            params![query, music, now()],
         )?;
         Ok(())
+    }
+
+    /// What was played last, newest first.
+    pub fn history(&self, music: bool, limit: u32) -> Result<Vec<Video>> {
+        let connection = self.0.lock().unwrap();
+        let mut statement = connection.prepare(
+            "SELECT video_id, title, channel, channel_id, duration, cover FROM history
+             WHERE music = ?1 ORDER BY watched_at DESC, rowid DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![music, limit], |row| {
+            Ok(Video {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                channel: row.get(2)?,
+                channel_id: row.get(3)?,
+                duration: row.get(4)?,
+                live: false,
+                published: None,
+                cover: row.get(5)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// Forgets what was watched and searched, and everything derived from it.
@@ -70,34 +102,34 @@ impl Library {
     }
 
     /// The suggestions from the last refresh.
-    pub fn recommendations(&self) -> Result<Vec<Video>> {
+    pub fn recommendations(&self, music: bool) -> Result<Vec<Video>> {
         let connection = self.0.lock().unwrap();
-        let mut statement =
-            connection.prepare("SELECT video FROM recommendations ORDER BY position")?;
-        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut statement = connection
+            .prepare("SELECT video FROM recommendations WHERE music = ?1 ORDER BY position")?;
+        let rows = statement.query_map([music], |row| row.get::<_, String>(0))?;
         let videos = rows.collect::<Result<Vec<_>>>()?;
         let videos = videos.iter().filter_map(|v| serde_json::from_str(v).ok());
         Ok(videos.collect())
     }
 
-    fn store_recommendations(&self, videos: &[Video]) -> Result<()> {
+    fn store_recommendations(&self, videos: &[Video], music: bool) -> Result<()> {
         let mut connection = self.0.lock().unwrap();
         let transaction = connection.transaction()?;
-        transaction.execute("DELETE FROM recommendations", [])?;
+        transaction.execute("DELETE FROM recommendations WHERE music = ?1", [music])?;
         for (position, video) in videos.iter().enumerate() {
             transaction.execute(
-                "INSERT INTO recommendations (position, video) VALUES (?1, ?2)",
-                params![position as i64, json!(video).to_string()],
+                "INSERT INTO recommendations (music, position, video) VALUES (?1, ?2, ?3)",
+                params![music, position as i64, json!(video).to_string()],
             )?;
         }
         transaction.commit()
     }
 
     /// Newest entries first.
-    fn recent(&self, query: &str, limit: u32) -> Result<Vec<String>> {
+    fn recent(&self, query: &str, music: bool, limit: u32) -> Result<Vec<String>> {
         let connection = self.0.lock().unwrap();
         let mut statement = connection.prepare(query)?;
-        let rows = statement.query_map([limit], |row| row.get(0))?;
+        let rows = statement.query_map(params![music, limit], |row| row.get(0))?;
         rows.collect()
     }
 }
@@ -109,13 +141,15 @@ enum Seed {
 }
 
 /// Collects new suggestions. Returns whether there were any.
-pub fn refresh(library: &Library) -> Result<bool> {
+pub fn refresh(library: &Library, music: bool) -> Result<bool> {
     let watched = library.recent(
-        "SELECT video_id FROM history ORDER BY watched_at DESC LIMIT ?1",
+        "SELECT video_id FROM history WHERE music = ?1 ORDER BY watched_at DESC LIMIT ?2",
+        music,
         1000,
     )?;
     let searches = library.recent(
-        "SELECT query FROM searches ORDER BY searched_at DESC LIMIT ?1",
+        "SELECT query FROM searches WHERE music = ?1 ORDER BY searched_at DESC LIMIT ?2",
+        music,
         SEARCH_SEEDS,
     )?;
     let mut seeds: Vec<Seed> = watched
@@ -128,7 +162,15 @@ pub fn refresh(library: &Library) -> Result<bool> {
     for (index, query) in searches.into_iter().enumerate() {
         seeds.insert((index * 2 + 1).min(seeds.len()), Seed::Search(query));
     }
-    if seeds.len() < FEW_SEEDS {
+    if music && seeds.len() < FEW_SEEDS {
+        let saved = library.recent(
+            "SELECT video_id FROM playlist_videos JOIN playlists ON playlists.id = playlist_id
+             WHERE music = ?1 ORDER BY random() LIMIT ?2",
+            music,
+            PLAYLIST_SEEDS,
+        )?;
+        seeds.extend(saved.into_iter().map(Seed::Video));
+    } else if seeds.len() < FEW_SEEDS {
         let new = library.feed(None)?.into_iter().take(FEW_SEEDS * 2);
         seeds.extend(new.map(|video| Seed::Video(video.id)));
     }
@@ -138,6 +180,8 @@ pub fn refresh(library: &Library) -> Result<bool> {
     let numbered: Vec<(usize, Seed)> = seeds.into_iter().enumerate().collect();
     feed::for_each(numbered, WORKERS, |(rank, seed)| {
         let videos = match seed {
+            Seed::Video(id) if music => music::similar(&agent, id).ok()?,
+            Seed::Search(query) if music => music::songs(&agent, query).ok()?,
             Seed::Video(id) => related(&agent, id)?,
             Seed::Search(query) => videos::search(query).ok()?,
         };
@@ -151,7 +195,7 @@ pub fn refresh(library: &Library) -> Result<bool> {
     if videos.is_empty() {
         return Ok(false);
     }
-    library.store_recommendations(&videos)?;
+    library.store_recommendations(&videos, music)?;
     Ok(true)
 }
 
@@ -258,11 +302,12 @@ fn video(entry: &Value) -> Option<Video> {
         duration,
         live: badge.is_some_and(|text| text.eq_ignore_ascii_case("live")),
         published: age.map(|age| now() - age),
+        cover: None,
     })
 }
 
 /// "1:02:03" in seconds.
-fn seconds(text: &str) -> Option<f64> {
+pub fn seconds(text: &str) -> Option<f64> {
     text.split(':').try_fold(0.0, |total, part| {
         Some(total * 60.0 + f64::from(part.parse::<u32>().ok()?))
     })
@@ -302,6 +347,7 @@ mod tests {
             duration: None,
             live: false,
             published: None,
+            cover: None,
         }
     }
 
@@ -370,11 +416,22 @@ mod tests {
     #[test]
     fn forgets_everything() {
         let library = Library::prepare(Connection::open_in_memory().unwrap()).unwrap();
-        library.remember_video(&named("a", "1")).unwrap();
-        library.remember_search("query").unwrap();
-        library.store_recommendations(&[named("b", "2")]).unwrap();
-        assert_eq!(library.recommendations().unwrap(), [named("b", "2")]);
+        for music in [false, true] {
+            library.remember_video(&named("a", "1"), music).unwrap();
+            library.remember_search("query", music).unwrap();
+        }
+        library
+            .store_recommendations(&[named("b", "2")], false)
+            .unwrap();
+        library
+            .store_recommendations(&[named("c", "3")], true)
+            .unwrap();
+        assert_eq!(library.recommendations(false).unwrap(), [named("b", "2")]);
+        assert_eq!(library.recommendations(true).unwrap(), [named("c", "3")]);
         library.clear_history().unwrap();
-        assert!(library.recommendations().unwrap().is_empty());
+        for music in [false, true] {
+            assert!(library.recommendations(music).unwrap().is_empty());
+            assert!(library.history(music, 9).unwrap().is_empty());
+        }
     }
 }

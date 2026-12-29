@@ -10,6 +10,8 @@ mod import;
 mod ipc;
 mod library;
 mod link;
+mod music;
+mod overlay;
 mod player;
 mod playlists;
 mod programs;
@@ -22,7 +24,7 @@ mod videos;
 
 use std::path::Path;
 
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -93,6 +95,7 @@ fn play(
     shared: Option<String>,
     options: PlayOptions,
 ) -> Result<bool, String> {
+    let music = options.audio;
     let source = match (file, shared) {
         (Some(file), _) => {
             let path = folder.path(&file).ok_or("This file no longer exists.")?;
@@ -105,7 +108,11 @@ fn play(
             source.ok_or("This video is no longer shared.")?
         }
         _ if !link::is_video_id(id) => return Err("This is not a valid video.".into()),
-        _ => match folder.downloaded(id) {
+        // The sound of a downloaded video is as good as a song.
+        _ => match folder
+            .downloaded(id, music)
+            .or_else(|| folder.downloaded(id, false))
+        {
             Some(path) => Source::File(path, id.into()),
             None => Source::Online(id.into()),
         },
@@ -194,17 +201,21 @@ fn load_avatars(app: AppHandle, library: State<Library>) -> Result<(), String> {
 
 /// Only called while recommendations are turned on.
 #[tauri::command(async)]
-fn remember_video(library: State<Library>, video: Video) -> Result<(), String> {
+fn remember_video(library: State<Library>, video: Video, music: bool) -> Result<(), String> {
     if !link::is_video_id(&video.id) {
         return Err("This is not a valid video.".into());
     }
-    library.remember_video(&video).map_err(database_error)
+    library
+        .remember_video(&video, music)
+        .map_err(database_error)
 }
 
 /// Only called while recommendations are turned on.
 #[tauri::command(async)]
-fn remember_search(library: State<Library>, query: &str) -> Result<(), String> {
-    library.remember_search(query).map_err(database_error)
+fn remember_search(library: State<Library>, query: &str, music: bool) -> Result<(), String> {
+    library
+        .remember_search(query, music)
+        .map_err(database_error)
 }
 
 #[tauri::command(async)]
@@ -213,14 +224,39 @@ fn clear_history(library: State<Library>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn recommendations(library: State<Library>) -> Result<Vec<Video>, String> {
-    library.recommendations().map_err(database_error)
+fn recommendations(library: State<Library>, music: bool) -> Result<Vec<Video>, String> {
+    library.recommendations(music).map_err(database_error)
 }
 
 /// Returns whether there is anything new to show.
 #[tauri::command(async)]
-fn refresh_recommendations(library: State<Library>) -> Result<bool, String> {
-    recommend::refresh(&library).map_err(database_error)
+fn refresh_recommendations(library: State<Library>, music: bool) -> Result<bool, String> {
+    recommend::refresh(&library, music).map_err(database_error)
+}
+
+/// What was played last. Empty unless recommendations are turned on.
+#[tauri::command(async)]
+fn history(library: State<Library>, music: bool) -> Result<Vec<Video>, String> {
+    library.history(music, 12).map_err(database_error)
+}
+
+/// Searches songs. Without an answer, the general search has to do.
+#[tauri::command(async)]
+fn search_songs(query: &str) -> Result<Vec<Video>, String> {
+    match music::songs(&feed::agent(), query) {
+        Ok(songs) if !songs.is_empty() => Ok(songs),
+        _ => videos::search(query),
+    }
+}
+
+/// Songs that go well with another one.
+#[tauri::command(async)]
+fn similar_songs(id: &str) -> Result<Vec<Video>, String> {
+    if !link::is_video_id(id) {
+        return Err("This is not a valid song.".into());
+    }
+    music::similar(&feed::agent(), id)
+        .map_err(|error| format!("No similar songs could be loaded. {error}"))
 }
 
 fn playlist_error(error: rusqlite::Error) -> String {
@@ -240,14 +276,14 @@ fn playlist_name(name: &str) -> Result<&str, String> {
 }
 
 #[tauri::command(async)]
-fn playlists(library: State<Library>) -> Result<Vec<Playlist>, String> {
-    library.playlists().map_err(database_error)
+fn playlists(library: State<Library>, music: bool) -> Result<Vec<Playlist>, String> {
+    library.playlists(music).map_err(database_error)
 }
 
 #[tauri::command(async)]
-fn create_playlist(library: State<Library>, name: &str) -> Result<i64, String> {
+fn create_playlist(library: State<Library>, name: &str, music: bool) -> Result<i64, String> {
     library
-        .create_playlist(playlist_name(name)?)
+        .create_playlist(playlist_name(name)?, music)
         .map_err(playlist_error)
 }
 
@@ -256,6 +292,12 @@ fn rename_playlist(library: State<Library>, id: i64, name: &str) -> Result<(), S
     library
         .rename_playlist(id, playlist_name(name)?)
         .map_err(playlist_error)
+}
+
+/// Moves a playlist to ChompyMusic or back.
+#[tauri::command(async)]
+fn move_playlist(library: State<Library>, id: i64, music: bool) -> Result<(), String> {
+    library.move_playlist(id, music).map_err(playlist_error)
 }
 
 #[tauri::command(async)]
@@ -301,17 +343,17 @@ fn downloads(downloads: State<Downloads>) -> Vec<Download> {
 }
 
 #[tauri::command(async)]
-fn download(app: AppHandle, video: Video, max_height: u32) -> Result<(), String> {
+fn download(app: AppHandle, video: Video, music: bool, max_height: u32) -> Result<(), String> {
     if !link::is_video_id(&video.id) {
         return Err("This is not a valid video.".into());
     }
-    downloads::start(&app, video, max_height);
+    downloads::start(&app, video, music, max_height);
     Ok(())
 }
 
 #[tauri::command(async)]
-fn cancel_download(app: AppHandle, id: &str) {
-    downloads::cancel(&app, id);
+fn cancel_download(app: AppHandle, id: &str, music: bool) {
+    downloads::cancel(&app, id, music);
 }
 
 /// Downloaded and own videos.
@@ -341,23 +383,23 @@ fn make_previews(
         .map_err(database_error)
 }
 
-/// Copies videos into the folder. Returns whether any were chosen.
+/// Copies videos or songs into their folder. Returns whether any were chosen.
 #[tauri::command(async)]
-fn add_files(window: WebviewWindow, folder: State<Folder>) -> Result<bool, String> {
-    let files = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .add_filter("Videos", &files::EXTENSIONS)
-        .blocking_pick_files();
+fn add_files(window: WebviewWindow, folder: State<Folder>, music: bool) -> Result<bool, String> {
+    let dialog = window.dialog().file().set_parent(&window);
+    let dialog = if music {
+        dialog.add_filter("Songs", &files::MUSIC_EXTENSIONS)
+    } else {
+        dialog.add_filter("Videos", &files::EXTENSIONS)
+    };
+    let files = dialog.blocking_pick_files();
     let Some(files) = files else {
         return Ok(false);
     };
-    folder.create()?;
     for file in files {
         let path = file.into_path().map_err(|error| error.to_string())?;
         folder
-            .add(&path)
+            .add(&path, music)
             .map_err(|error| format!("{} could not be copied: {error}", path.display()))?;
     }
     Ok(true)
@@ -421,10 +463,10 @@ fn remove_file(folder: State<Folder>, file: &str) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn open_folder(app: AppHandle, folder: State<Folder>) -> Result<(), String> {
-    let path = folder.create()?.to_string_lossy();
+fn open_folder(app: AppHandle, folder: State<Folder>, music: bool) -> Result<(), String> {
+    let path = folder.create(music)?;
     app.opener()
-        .open_path(path, None::<&str>)
+        .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|error| error.to_string())
 }
 
@@ -510,6 +552,7 @@ fn main() {
         .manage(Player::default())
         .manage(Downloads::default())
         .manage(Company::default())
+        .manage(overlay::Resting::default())
         .setup(|app| {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
@@ -543,9 +586,13 @@ fn main() {
             clear_history,
             recommendations,
             refresh_recommendations,
+            history,
+            search_songs,
+            similar_songs,
             playlists,
             create_playlist,
             rename_playlist,
+            move_playlist,
             delete_playlist,
             playlist_videos,
             playlists_with,
@@ -568,8 +615,18 @@ fn main() {
             open_folder,
             import_library,
             open_export_page,
-            can_blur
+            can_blur,
+            overlay::show_overlay,
+            overlay::hide_overlay,
+            overlay::close_overlay,
+            overlay::resize_overlay
         ])
+        .on_window_event(|window, event| {
+            // The app ends with its main window, whatever else is open.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                overlay::close(window.app_handle());
+            }
+        })
         .build(tauri::generate_context!())
         .expect("Chompy failed to start")
         .run(|app, event| {

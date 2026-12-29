@@ -97,6 +97,9 @@ pub struct PlayOptions {
     speed: f64,
     /// Position in seconds, used when the quality changes mid-video.
     start: f64,
+    /// Plays only the sound, for ChompyMusic.
+    #[serde(default)]
+    pub audio: bool,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +196,11 @@ impl Player {
             running.end();
         }
         drop(session);
+        self.hide();
+    }
+
+    /// Hides the picture.
+    fn hide(&self) {
         if let Some(window) = self.window.lock().unwrap().as_ref() {
             window.hide();
         }
@@ -315,7 +323,14 @@ fn mpv_args(
             "--script-opts-append=ytdl_hook-ytdl_path={}",
             tools.yt_dlp.display()
         ),
-        format!("--ytdl-format={}", format_selector(options.max_height)),
+        format!(
+            "--ytdl-format={}",
+            if options.audio {
+                "ba/b".into()
+            } else {
+                format_selector(options.max_height)
+            }
+        ),
         format!("--input-ipc-server={}", address.display()),
         format!("--volume={}", options.volume.clamp(0.0, 100.0)),
         format!("--speed={}", options.speed.clamp(0.25, 4.0)),
@@ -334,6 +349,10 @@ fn mpv_args(
         "--audio-client-name=Chompy".into(),
     ];
     args.extend(window.map(|id| format!("--wid={id}")));
+    if options.audio {
+        // Neither the picture nor a cover inside the file is loaded.
+        args.extend(["--vid=no".into(), "--audio-display=no".into()]);
+    }
     if cfg!(target_os = "linux") && window.is_some() {
         // Other outputs, such as SDL, ignore `--wid` and open their own window.
         args.push("--vo=gpu,x11".into());
@@ -348,7 +367,12 @@ fn mpv_args(
 pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(), String> {
     let player = app.state::<Player>();
     let tools = tools::locate().ok_or("A program needed for playback is missing.")?;
-    let window = player.window_id(app);
+    let window = if options.audio {
+        player.hide();
+        None
+    } else {
+        player.window_id(app)
+    };
 
     let mut session = player.session.lock().unwrap();
     if let Some(previous) = session.running.take() {
@@ -384,7 +408,8 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
     let handle = app.clone();
     thread::spawn(move || watch_events(&handle, id, &address));
     let handle = app.clone();
-    thread::spawn(move || watch_exit(&handle, id, lines));
+    let what = if options.audio { "song" } else { "video" };
+    thread::spawn(move || watch_exit(&handle, id, what, lines));
     Ok(())
 }
 
@@ -402,15 +427,20 @@ fn watch_events(app: &AppHandle, id: u64, address: &Path) {
     }
 
     let mut last_tick = None;
+    let mut loaded = false;
     while let Some(message) = connection.next() {
         if !player.is_current(id) {
             return;
         }
+        // Files on this computer can be loaded before anyone listens. Then the
+        // event is missing, but there is a position.
+        let has_position = message["name"] == "time-pos" && message["data"].is_number();
+        if !loaded && (message["event"] == "file-loaded" || has_position) {
+            loaded = true;
+            let _ = app.emit("player-status", PlayerStatus::Ready);
+            let _ = app.emit("player-details", details(address));
+        }
         match message["event"].as_str() {
-            Some("file-loaded") => {
-                let _ = app.emit("player-status", PlayerStatus::Ready);
-                let _ = app.emit("player-details", details(address));
-            }
             Some("client-message") if message["args"][0] == "transport" => {
                 let command = message["args"]
                     .as_array()
@@ -489,7 +519,7 @@ fn read_lines(
 }
 
 /// Waits until mpv exits and reports the reason if it was an error.
-fn watch_exit(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
+fn watch_exit(app: &AppHandle, id: u64, what: &str, lines: mpsc::Receiver<String>) {
     let player = app.state::<Player>();
     let error = lines
         .iter()
@@ -516,7 +546,7 @@ fn watch_exit(app: &AppHandle, id: u64, lines: mpsc::Receiver<String>) {
     } else {
         let detail = error.unwrap_or_default();
         PlayerStatus::Error {
-            message: format!("The video could not be played. {detail}")
+            message: format!("The {what} could not be played. {detail}")
                 .trim_end()
                 .to_owned(),
         }

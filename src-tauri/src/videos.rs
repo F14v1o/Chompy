@@ -19,6 +19,9 @@ pub struct Video {
     pub live: bool,
     /// Unix time in seconds. yt-dlp only knows it roughly, such as "3 months ago".
     pub published: Option<i64>,
+    /// The address of a square picture. Only songs have one.
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 pub fn search(query: &str) -> Result<Vec<Video>, String> {
@@ -121,6 +124,7 @@ fn video(entry: &Value, page: &Value) -> Option<Video> {
         duration: entry["duration"].as_f64(),
         live: entry["live_status"] == "is_live",
         published: entry["timestamp"].as_i64(),
+        cover: None,
     })
 }
 

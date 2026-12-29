@@ -4,7 +4,7 @@
 
 Lightweight, calm video player for Windows and Linux. No account needed, no Shorts.
 
-Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no comments, no suggestions, no autoplay.
+Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no comments, no suggestions, no autoplay. A switch turns the app into **ChompyMusic**, a layout made for songs.
 
 ## Download
 
@@ -36,15 +36,27 @@ Everything the app needs is included or installed along with it. On first start,
 ## Features
 
 - **Home:** Subscribe to channels without an account. Their new videos appear on the start page, newest first and without Shorts.
+- **Tabs:** Keep several pages open. The tabs of Chompy and ChompyMusic are grouped, and one thing plays at a time.
 - **Mini player:** Keep a video playing in the corner while you browse.
 - **Playlists:** Save videos with the plus on a thumbnail or below the player.
 - **Import:** Bring your subscriptions and playlists with you, using the ZIP file from Google Takeout. The export contains no video titles, so Chompy looks them up when you open a playlist.
 - **Recommendations:** Off by default. When turned on in Settings, Home gets a second list with videos related to what you watch and search. The history for this stays on your computer.
 - **Own videos:** Put your own files into the folder `Chompy` inside your videos folder, and they show up in the app.
 - **Watch together:** Up to five people watch in sync with a code of nine characters. One person leads, and others can ask to take over. It also works with your own videos.
+- **ChompyMusic:** See below.
 - **Profile:** A name and picture that are stored on your computer and only shown to people you watch together with.
 - **Updates:** Chompy tells you about new versions and installs them when you want. This can be turned off.
 - **Light and dark mode** with seven accent colors
+
+## ChompyMusic
+
+The switch at the top of the sidebar changes to a layout for songs, with covers, a queue and a player along the bottom. Only the sound is loaded.
+
+- **Shared and separate:** Your channels are the same in both. Playlists, recommendations and own files are separate. When you save a video in Chompy, it asks where the video belongs. Whole playlists can be moved from one to the other.
+- **Similar songs:** When the queue ends, songs like the last one follow. This can be turned off in Settings.
+- **Floating mini player:** Off by default. When turned on in Settings, a small player stays on top of other windows. It grows a little under the pointer and then lets you skip, seek and return to the app. It can be dragged anywhere.
+- **Listen together:** The sessions of Watch together work with songs too.
+- **Own songs:** Put them into the folder `Chompy/Music` inside your videos folder.
 
 ## Keyboard shortcuts
 
@@ -58,6 +70,9 @@ Everything the app needs is included or installed along with it. On first start,
 | F or double-click | Full screen |
 | I | Mini player |
 | Esc | Leave full screen, then go back |
+| Shift+P, Shift+N | Previous or next song |
+| Ctrl+T, Ctrl+W | New tab, close tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
 
 ## Run from source
 

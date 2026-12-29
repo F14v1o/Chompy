@@ -32,7 +32,7 @@ use tokio::{
     time::timeout,
 };
 
-use crate::link;
+use crate::{link, music};
 
 const PROTOCOL: &[u8] = b"chompy/together/2";
 pub const MAX_PEOPLE: usize = 5;
@@ -80,6 +80,11 @@ pub struct Media {
     pub channel_id: Option<String>,
     #[serde(default)]
     pub live: bool,
+    /// Whether everyone only listens, in ChompyMusic.
+    #[serde(default)]
+    pub music: bool,
+    #[serde(default)]
+    pub cover: Option<String>,
 }
 
 /// Where the player of the leader is.
@@ -248,6 +253,7 @@ impl Media {
             title: clean_text(&self.title, 200),
             channel: self.channel.map(|name| clean_text(&name, 100)),
             channel_id: self.channel_id.filter(|id| link::is_channel_id(id)),
+            cover: self.cover.as_deref().and_then(music::cover),
             ..self
         })
     }
@@ -922,6 +928,23 @@ mod tests {
             title: "Holiday".into(),
             ..Media::default()
         }
+    }
+
+    #[test]
+    fn accepts_songs_without_foreign_pictures() {
+        let song = |cover: &str| Media {
+            music: true,
+            cover: Some(cover.into()),
+            ..own_video()
+        };
+        let known = "https://yt3.googleusercontent.com/abc";
+        let cleaned = song(known).cleaned().unwrap();
+        assert!(cleaned.music && cleaned.cover.as_deref() == Some(known));
+        let foreign = song("https://example.com/abc").cleaned().unwrap();
+        assert_eq!(foreign.cover, None);
+        // Versions without music leave both out.
+        let old = r#"{"id":"abc_DEF-123","title":"","channel":null,"channelId":null}"#;
+        assert!(!serde_json::from_str::<Media>(old).unwrap().music);
     }
 
     #[test]

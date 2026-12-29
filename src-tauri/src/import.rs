@@ -125,13 +125,13 @@ impl Export {
         let known = library.channels()?.len();
         library.subscribe_all(&self.channels)?;
         let mut videos = 0;
-        let playlists = library.playlists()?.len();
+        let playlists = library.playlists(false)?.len();
         for (stem, ids) in &self.playlists {
             videos += library.import_playlist(&self.title(stem), ids)?;
         }
         Ok(Summary {
             channels: library.channels()?.len() - known,
-            playlists: library.playlists()?.len() - playlists,
+            playlists: library.playlists(false)?.len() - playlists,
             videos,
         })
     }
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(export.save(&library), Ok(summary(0, 0, 0)));
         assert_eq!(library.channels().unwrap()[0].name, "Kurz, gesagt");
         let names: Vec<String> = library
-            .playlists()
+            .playlists(false)
             .unwrap()
             .into_iter()
             .map(|playlist| playlist.name)

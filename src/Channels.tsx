@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadChannel, loadFeed, subscribe, unsubscribe, type Channel, type Video } from "./api";
+import { Songs } from "./Songs";
 import Videos from "./Videos";
 
 /** The channel picture, or the first letter until there is one. */
@@ -73,33 +74,39 @@ export function ChannelList({ channels, onChanged, onOpen, onImport }: ListProps
 }
 
 type PageProps = {
+  music: boolean;
   channel: Channel;
   subscribed: boolean;
   onChanged: () => void;
-  onOpen: (video: Video) => void;
+  onOpen: (video: Video, queue: Video[]) => void;
   onSave: (video: Video) => void;
 };
 
-export function ChannelPage({ channel, subscribed, onChanged, onOpen, onSave }: PageProps) {
+export function ChannelPage(props: PageProps) {
+  const { music, channel, subscribed, onChanged, onOpen, onSave } = props;
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // The page may be hidden in a tab and come back. It does not load again then.
+  const complete = useRef(false);
   useEffect(() => {
+    if (complete.current) return;
     let current = true;
-    let complete = false;
     // Known videos appear at once, the full list follows.
-    void loadFeed(channel.id).then((known) => current && !complete && setVideos(known));
+    void loadFeed(channel.id).then((known) => current && !complete.current && setVideos(known));
     loadChannel(channel.id)
       .then((videos) => {
-        complete = true;
-        if (current) setVideos(videos);
+        if (!current) return;
+        complete.current = true;
+        setVideos(videos);
       })
       .catch((error) => current && setError(String(error)))
       .finally(() => current && setLoading(false));
     return () => void (current = false);
   }, [channel.id]);
 
+  const List = music ? Songs : Videos;
   return (
     <section>
       <div className="toolbar">
@@ -112,7 +119,12 @@ export function ChannelPage({ channel, subscribed, onChanged, onOpen, onSave }: 
       </div>
       {error && <p className="error">{error}</p>}
       {!loading && !error && videos.length === 0 && <p className="muted">No videos found.</p>}
-      <Videos layout="grid" videos={videos} onOpen={onOpen} onSave={onSave} />
+      <List
+        layout="grid"
+        videos={videos}
+        onOpen={(video) => onOpen(video, music ? videos : [])}
+        onSave={onSave}
+      />
     </section>
   );
 }

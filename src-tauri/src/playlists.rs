@@ -12,13 +12,16 @@ pub struct Playlist {
     pub count: u32,
     /// The first video, whose thumbnail stands for the playlist.
     pub cover: Option<String>,
+    /// The square picture of that video, if it is a song.
+    pub picture: Option<String>,
+    pub music: bool,
 }
 
 fn append(connection: &Connection, playlist: i64, video: &Video) -> Result<usize> {
     connection.execute(
         "INSERT INTO playlist_videos
-             (playlist_id, video_id, position, title, channel, channel_id, duration, published)
-         SELECT ?1, ?2, coalesce(max(position), 0) + 1, nullif(?3, ''), ?4, ?5, ?6, ?7
+             (playlist_id, video_id, position, title, channel, channel_id, duration, published, cover)
+         SELECT ?1, ?2, coalesce(max(position), 0) + 1, nullif(?3, ''), ?4, ?5, ?6, ?7, ?8
          FROM playlist_videos WHERE playlist_id = ?1
          ON CONFLICT DO NOTHING",
         params![
@@ -28,35 +31,44 @@ fn append(connection: &Connection, playlist: i64, video: &Video) -> Result<usize
             video.channel,
             video.channel_id,
             video.duration,
-            video.published
+            video.published,
+            video.cover
         ],
     )
 }
 
 impl Library {
-    pub fn playlists(&self) -> Result<Vec<Playlist>> {
+    /// The playlists of ChompyMusic, or all others.
+    pub fn playlists(&self, music: bool) -> Result<Vec<Playlist>> {
         let connection = self.0.lock().unwrap();
         let mut statement = connection.prepare(
             "SELECT id, name,
                  (SELECT count(*) FROM playlist_videos WHERE playlist_id = id),
                  (SELECT video_id FROM playlist_videos WHERE playlist_id = id
+                  ORDER BY position LIMIT 1),
+                 (SELECT cover FROM playlist_videos WHERE playlist_id = id
                   ORDER BY position LIMIT 1)
-             FROM playlists ORDER BY name COLLATE NOCASE",
+             FROM playlists WHERE music = ?1 ORDER BY name COLLATE NOCASE",
         )?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map([music], |row| {
             Ok(Playlist {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 count: row.get(2)?,
                 cover: row.get(3)?,
+                picture: row.get(4)?,
+                music,
             })
         })?;
         rows.collect()
     }
 
-    pub fn create_playlist(&self, name: &str) -> Result<i64> {
+    pub fn create_playlist(&self, name: &str, music: bool) -> Result<i64> {
         let connection = self.0.lock().unwrap();
-        connection.execute("INSERT INTO playlists (name) VALUES (?1)", [name])?;
+        connection.execute(
+            "INSERT INTO playlists (name, music) VALUES (?1, ?2)",
+            params![name, music],
+        )?;
         Ok(connection.last_insert_rowid())
     }
 
@@ -64,6 +76,15 @@ impl Library {
         self.0.lock().unwrap().execute(
             "UPDATE playlists SET name = ?2 WHERE id = ?1",
             params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Moves a playlist to ChompyMusic or back.
+    pub fn move_playlist(&self, id: i64, music: bool) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE playlists SET music = ?2 WHERE id = ?1",
+            params![id, music],
         )?;
         Ok(())
     }
@@ -78,7 +99,7 @@ impl Library {
     pub fn playlist_videos(&self, id: i64) -> Result<Vec<Video>> {
         let connection = self.0.lock().unwrap();
         let mut statement = connection.prepare(
-            "SELECT video_id, coalesce(title, ''), channel, channel_id, duration, published
+            "SELECT video_id, coalesce(title, ''), channel, channel_id, duration, published, cover
              FROM playlist_videos WHERE playlist_id = ?1 ORDER BY position",
         )?;
         let rows = statement.query_map([id], |row| {
@@ -90,6 +111,7 @@ impl Library {
                 duration: row.get(4)?,
                 live: false,
                 published: row.get(5)?,
+                cover: row.get(6)?,
             })
         })?;
         rows.collect()
@@ -123,13 +145,14 @@ impl Library {
         let mut connection = self.0.lock().unwrap();
         let transaction = connection.transaction()?;
         transaction.execute(
-            "INSERT INTO playlists (name) VALUES (?1) ON CONFLICT DO NOTHING",
+            "INSERT INTO playlists (name, music) VALUES (?1, 0) ON CONFLICT DO NOTHING",
             [name],
         )?;
-        let id =
-            transaction.query_row("SELECT id FROM playlists WHERE name = ?1", [name], |row| {
-                row.get(0)
-            })?;
+        let id = transaction.query_row(
+            "SELECT id FROM playlists WHERE name = ?1 AND music = 0",
+            [name],
+            |row| row.get(0),
+        )?;
         let mut added = 0;
         for video_id in video_ids {
             let video = Video {
@@ -140,6 +163,7 @@ impl Library {
                 duration: None,
                 live: false,
                 published: None,
+                cover: None,
             };
             added += append(&transaction, id, &video)?;
         }
@@ -188,7 +212,7 @@ mod tests {
         let videos = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
         assert_eq!(library.import_playlist("Mix", &videos(&["b", "a"])), Ok(2));
         assert_eq!(library.import_playlist("Mix", &videos(&["a", "c"])), Ok(1));
-        let playlists = library.playlists().unwrap();
+        let playlists = library.playlists(false).unwrap();
         assert_eq!((playlists.len(), playlists[0].count), (1, 3));
         assert_eq!(playlists[0].cover.as_deref(), Some("b"));
         assert_eq!(ids(&library, playlists[0].id), ["b", "a", "c"]);
@@ -200,7 +224,7 @@ mod tests {
         library
             .import_playlist("Mix", &["a".into(), "b".into()])
             .unwrap();
-        let id = library.playlists().unwrap()[0].id;
+        let id = library.playlists(false).unwrap()[0].id;
         library
             .describe_video("a", "Title", Some("Someone"))
             .unwrap();
@@ -210,10 +234,27 @@ mod tests {
     }
 
     #[test]
+    fn keeps_music_apart() {
+        let library = library();
+        let video = library.create_playlist("Mix", false).unwrap();
+        let music = library.create_playlist("Mix", true).unwrap();
+        library.import_playlist("Mix", &["a".into()]).unwrap();
+        assert_eq!(ids(&library, video), ["a"]);
+        assert!(ids(&library, music).is_empty());
+        assert_eq!(library.playlists(true).unwrap()[0].id, music);
+        assert!(library.move_playlist(video, true).is_err());
+        library.rename_playlist(video, "Old mix").unwrap();
+        library.move_playlist(video, true).unwrap();
+        assert_eq!(library.playlists(true).unwrap().len(), 2);
+        assert!(library.playlists(false).unwrap().is_empty());
+        assert_eq!(ids(&library, video), ["a"]);
+    }
+
+    #[test]
     fn edits_playlists() {
         let library = library();
-        let id = library.create_playlist("One").unwrap();
-        assert!(library.create_playlist("One").is_err());
+        let id = library.create_playlist("One", false).unwrap();
+        assert!(library.create_playlist("One", false).is_err());
         library.rename_playlist(id, "Two").unwrap();
         library.import_playlist("Two", &["a".into()]).unwrap();
         assert_eq!(library.playlists_with("a").unwrap(), [id]);

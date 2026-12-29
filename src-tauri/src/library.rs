@@ -11,7 +11,7 @@ use crate::videos::Video;
 const FEED_LENGTH: u32 = 200;
 
 /// Each entry upgrades the database by one version. Never change an existing one.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     "
     CREATE TABLE channels (
         id TEXT PRIMARY KEY,
@@ -81,6 +81,84 @@ const MIGRATIONS: [&str; 4] = [
         duration REAL,
         picture TEXT NOT NULL
     ) STRICT;
+",
+    // Changing what is unique takes new tables. Their videos are copied before the old
+    // playlists go, because those take theirs with them.
+    "
+    -- Music has playlists, a history and suggestions of its own.
+    CREATE TABLE new_playlists (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        music INTEGER NOT NULL,
+        UNIQUE (name, music)
+    ) STRICT;
+    INSERT INTO new_playlists SELECT id, name, 0 FROM playlists;
+    CREATE TABLE new_playlist_videos (
+        playlist_id INTEGER NOT NULL REFERENCES new_playlists (id) ON DELETE CASCADE,
+        video_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        title TEXT,
+        channel TEXT,
+        channel_id TEXT,
+        duration REAL,
+        published INTEGER,
+        cover TEXT,
+        PRIMARY KEY (playlist_id, video_id)
+    ) STRICT;
+    INSERT INTO new_playlist_videos
+        SELECT playlist_id, video_id, position, title, channel, channel_id, duration, published, NULL
+        FROM playlist_videos;
+    DROP TABLE playlist_videos;
+    DROP TABLE playlists;
+    ALTER TABLE new_playlists RENAME TO playlists;
+    ALTER TABLE new_playlist_videos RENAME TO playlist_videos;
+    CREATE INDEX playlist_videos_by_video ON playlist_videos (video_id);
+
+    CREATE TABLE new_history (
+        video_id TEXT NOT NULL,
+        music INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        channel TEXT,
+        channel_id TEXT,
+        duration REAL,
+        cover TEXT,
+        watched_at INTEGER NOT NULL,
+        PRIMARY KEY (video_id, music)
+    ) STRICT;
+    INSERT INTO new_history
+        SELECT video_id, 0, title, channel, channel_id, NULL, NULL, watched_at FROM history;
+    DROP TABLE history;
+    ALTER TABLE new_history RENAME TO history;
+
+    CREATE TABLE new_searches (
+        query TEXT NOT NULL,
+        music INTEGER NOT NULL,
+        searched_at INTEGER NOT NULL,
+        PRIMARY KEY (query, music)
+    ) STRICT;
+    INSERT INTO new_searches SELECT query, 0, searched_at FROM searches;
+    DROP TABLE searches;
+    ALTER TABLE new_searches RENAME TO searches;
+
+    CREATE TABLE new_recommendations (
+        music INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        video TEXT NOT NULL,
+        PRIMARY KEY (music, position)
+    ) STRICT;
+    INSERT INTO new_recommendations SELECT 0, position, video FROM recommendations;
+    DROP TABLE recommendations;
+    ALTER TABLE new_recommendations RENAME TO recommendations;
+
+    CREATE TABLE new_downloads (
+        video_id TEXT NOT NULL,
+        music INTEGER NOT NULL,
+        video TEXT NOT NULL,
+        PRIMARY KEY (video_id, music)
+    ) STRICT;
+    INSERT INTO new_downloads SELECT video_id, 0, video FROM downloads;
+    DROP TABLE downloads;
+    ALTER TABLE new_downloads RENAME TO downloads;
 ",
 ];
 
@@ -232,6 +310,7 @@ impl Library {
                 duration: row.get(4)?,
                 live: row.get(5)?,
                 published: row.get(6)?,
+                cover: None,
             })
         })?;
         rows.collect()
@@ -251,6 +330,7 @@ mod tests {
             duration: None,
             live: false,
             published: Some(published),
+            cover: None,
         }
     }
 
@@ -328,10 +408,39 @@ mod tests {
             .unwrap();
         let library = Library::prepare(old).unwrap();
         assert_eq!(library.channels().unwrap()[0].avatar, None);
-        assert!(library.playlists().unwrap().is_empty());
+        assert!(library.playlists(false).unwrap().is_empty());
         assert_eq!(library.without_avatar().unwrap(), ["UCa"]);
         library.mark_gone("UCa").unwrap();
         assert!(library.without_avatar().unwrap().is_empty());
         assert!(library.channels().unwrap()[0].gone);
+    }
+
+    #[test]
+    fn keeps_everything_when_music_arrives() {
+        let old = Connection::open_in_memory().unwrap();
+        old.pragma_update(None, "foreign_keys", true).unwrap();
+        for migration in &MIGRATIONS[..4] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", 4).unwrap();
+        old.execute_batch(
+            "INSERT INTO channels (id, name) VALUES ('UCa', 'Alpha');
+             INSERT INTO playlists VALUES (7, 'Mix');
+             INSERT INTO playlist_videos VALUES (7, 'a', 1, 'Title', 'Alpha', 'UCa', 60.0, 5);
+             INSERT INTO playlist_videos VALUES (7, 'b', 2, NULL, NULL, NULL, NULL, NULL);
+             INSERT INTO history VALUES ('a', 'Title', 'Alpha', 'UCa', 9);
+             INSERT INTO searches VALUES ('query', 9);",
+        )
+        .unwrap();
+        let library = Library::prepare(old).unwrap();
+        let playlists = library.playlists(false).unwrap();
+        assert_eq!((playlists[0].id, playlists[0].count), (7, 2));
+        assert_eq!(library.playlist_videos(7).unwrap()[0].title, "Title");
+        assert_eq!(library.untitled_videos(7, 9).unwrap(), ["b"]);
+        assert_eq!(library.channels().unwrap().len(), 1);
+        assert_eq!(library.history(false, 9).unwrap().len(), 1);
+        assert!(library.history(true, 9).unwrap().is_empty());
+        library.delete_playlist(7).unwrap();
+        assert!(library.playlists_with("a").unwrap().is_empty());
     }
 }

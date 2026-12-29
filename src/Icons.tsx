@@ -34,6 +34,9 @@ const OUTLINE = {
   expand: "M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6",
   plus: "M12 5v14M5 12h14",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  music: "M9 17.5V5.5l10-2v12M6.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM16.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  queue: "M4 6h16M4 11h16M4 16h8M4 20.5h8M16 15v6l4.5-3z",
+  shuffle: "M4 7h3.5c5 0 5 10 10 10H20M4 17h3.5c1.8 0 2.9-1.2 3.8-2.8M13.6 9.2c.9-1.3 2-2.2 3.9-2.2H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5",
 };
 
 export type IconName = keyof typeof SOLID | keyof typeof OUTLINE;
