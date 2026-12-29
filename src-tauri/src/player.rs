@@ -178,6 +178,7 @@ struct Running {
     address: PathBuf,
     /// What is playing, see `Source::name`.
     name: String,
+    loaded: bool,
 }
 
 impl Running {
@@ -284,6 +285,15 @@ impl Player {
         self.session.lock().unwrap().id == id
     }
 
+    fn set_loaded(&self, id: u64) {
+        let mut session = self.session.lock().unwrap();
+        if session.id == id {
+            if let Some(running) = &mut session.running {
+                running.loaded = true;
+            }
+        }
+    }
+
     /// Prepares the video area and returns its id. Without X11 there is none,
     /// and mpv falls back to a window of its own.
     fn window_id(&self, app: &AppHandle) -> Option<i64> {
@@ -300,29 +310,47 @@ impl Player {
     }
 }
 
+/// Everything needed to start a video, and to start it once more.
+struct Start {
+    tools: Tools,
+    source: Source,
+    options: PlayOptions,
+    window: Option<i64>,
+    /// Looks up an online video without a JavaScript runtime. That saves most of
+    /// the waiting time, but does not work for every video.
+    quick: bool,
+}
+
 /// Skips AV1 where possible: many computers cannot decode it in hardware.
 fn format_selector(max_height: u32) -> String {
     let limit = format!("[height<={max_height}]");
     format!("bv*{limit}[vcodec!^=av01]+ba/bv*{limit}+ba/b{limit}/b")
 }
 
-fn mpv_args(
-    tools: &Tools,
-    source: &Source,
-    options: &PlayOptions,
-    window: Option<i64>,
-    address: &Path,
-) -> Vec<String> {
+fn mpv_args(start: &Start, address: &Path) -> Vec<String> {
+    let Start {
+        tools,
+        source,
+        options,
+        window,
+        quick,
+    } = start;
     let mut args = vec![
         // Ignore the user's own mpv and yt-dlp settings. They could contain
         // browser cookies that would link an account to Chompy.
         "--no-config".into(),
         "--ytdl-raw-options-append=ignore-config=".into(),
-        format!("--ytdl-raw-options-append=js-runtimes={}", tools.js_runtime),
+        if *quick {
+            "--ytdl-raw-options-append=no-js-runtimes=".into()
+        } else {
+            format!("--ytdl-raw-options-append=js-runtimes={}", tools.js_runtime)
+        },
         format!(
             "--script-opts-append=ytdl_hook-ytdl_path={}",
             tools.yt_dlp.display()
         ),
+        // Otherwise older versions of mpv ask yt-dlp twice before they give up.
+        "--script-opts-append=ytdl_hook-try_ytdl_first=yes".into(),
         format!(
             "--ytdl-format={}",
             if options.audio {
@@ -366,7 +394,7 @@ fn mpv_args(
     args
 }
 
-pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(), String> {
+pub fn play(app: &AppHandle, source: Source, options: PlayOptions) -> Result<(), String> {
     let player = app.state::<Player>();
     let tools = tools::locate().ok_or("A program needed for playback is missing.")?;
     let window = if options.audio {
@@ -376,27 +404,39 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
         player.window_id(app)
     };
 
+    let quick = matches!(source, Source::Online(_));
+    let start = Start {
+        tools,
+        source,
+        options,
+        window,
+        quick,
+    };
     let mut session = player.session.lock().unwrap();
     if let Some(previous) = session.running.take() {
         previous.end();
     }
+    launch(app, &mut session, start)
+}
+
+fn launch(app: &AppHandle, session: &mut Session, start: Start) -> Result<(), String> {
     session.id += 1;
     let id = session.id;
     let address = ipc::address(id);
 
-    let mut command = tools::command(&tools.mpv);
-    if cfg!(target_os = "linux") && window.is_some() {
+    let mut command = tools::command(&start.tools.mpv);
+    if cfg!(target_os = "linux") && start.window.is_some() {
         // Embedding only works through X11, so mpv must not find Wayland.
         command
             .env("WAYLAND_DISPLAY", "chompy-disabled")
             .env("XDG_SESSION_TYPE", "x11");
     }
     command
-        .args(mpv_args(&tools, source, options, window, &address))
+        .args(mpv_args(&start, &address))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let what = if options.audio { "song" } else { "video" };
+    let name = start.source.name().to_owned();
     let handle = app.clone();
     let (sender, started) = mpsc::channel();
     // This thread stays until mpv has ended, which `ends_with_app` relies on.
@@ -409,7 +449,7 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
         match lines {
             Ok((child, lines)) => {
                 let _ = sender.send(Ok(child));
-                watch_exit(&handle, id, what, lines);
+                watch_exit(&handle, id, start, lines);
             }
             Err(error) => drop(sender.send(Err(error))),
         }
@@ -421,11 +461,11 @@ pub fn play(app: &AppHandle, source: &Source, options: &PlayOptions) -> Result<(
     session.running = Some(Running {
         child,
         address: address.clone(),
-        name: source.name().to_owned(),
+        name,
+        loaded: false,
     });
     // Before the session is free, so an early error cannot overtake it.
     let _ = app.emit("player-status", PlayerStatus::Loading);
-    drop(session);
 
     let handle = app.clone();
     thread::spawn(move || watch_events(&handle, id, &address));
@@ -456,6 +496,7 @@ fn watch_events(app: &AppHandle, id: u64, address: &Path) {
         let has_position = message["name"] == "time-pos" && message["data"].is_number();
         if !loaded && (message["event"] == "file-loaded" || has_position) {
             loaded = true;
+            player.set_loaded(id);
             let _ = app.emit("player-status", PlayerStatus::Ready);
             let _ = app.emit("player-details", details(address));
         }
@@ -537,8 +578,9 @@ fn read_lines(
     receiver
 }
 
-/// Waits until mpv exits and reports the reason if it was an error.
-fn watch_exit(app: &AppHandle, id: u64, what: &str, lines: mpsc::Receiver<String>) {
+/// Waits until mpv exits. If the quick way did not work, it starts the video
+/// again the thorough way. Otherwise it reports the reason if it was an error.
+fn watch_exit(app: &AppHandle, id: u64, start: Start, lines: mpsc::Receiver<String>) {
     let player = app.state::<Player>();
     let error = lines
         .iter()
@@ -554,6 +596,19 @@ fn watch_exit(app: &AppHandle, id: u64, what: &str, lines: mpsc::Receiver<String
     };
     let success = running.child.wait().is_ok_and(|status| status.success());
     ipc::clean_up(&running.address);
+
+    let what = if start.options.audio { "song" } else { "video" };
+    let mut error = error;
+    if !success && start.quick && !running.loaded {
+        let again = Start {
+            quick: false,
+            ..start
+        };
+        match launch(app, &mut session, again) {
+            Ok(()) => return,
+            Err(message) => error = Some(message),
+        }
+    }
     drop(session);
 
     if !success {
@@ -576,6 +631,32 @@ fn watch_exit(app: &AppHandle, id: u64, what: &str, lines: mpsc::Receiver<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needs_no_javascript_for_the_quick_way() {
+        let args = |quick| {
+            let start = Start {
+                tools: Tools {
+                    mpv: "mpv".into(),
+                    yt_dlp: "yt-dlp".into(),
+                    js_runtime: "quickjs:qjs".into(),
+                    ffmpeg: None,
+                },
+                source: Source::Online("aaaaaaaaaaa".into()),
+                options: serde_json::from_value(json!({
+                    "maxHeight": 1080, "volume": 100, "speed": 1, "start": 0,
+                }))
+                .unwrap(),
+                window: None,
+                quick,
+            };
+            mpv_args(&start, Path::new("socket"))
+        };
+        let without = "--ytdl-raw-options-append=no-js-runtimes=".to_owned();
+        let with = "--ytdl-raw-options-append=js-runtimes=quickjs:qjs".to_owned();
+        assert!(args(true).contains(&without) && !args(true).contains(&with));
+        assert!(args(false).contains(&with) && !args(false).contains(&without));
+    }
 
     #[test]
     fn reads_controls_from_the_interface() {
