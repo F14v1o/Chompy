@@ -116,11 +116,17 @@ jobs:
         run: npx tauri build --config src-tauri/tauri.release.conf.json $SIGNING
       - name: Collect the packages
         shell: bash
+        run: node scripts/collect-packages.mjs packages
+      - name: Build the package for Arch
+        if: runner.os == 'Linux'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
-          mkdir packages
-          find src-tauri/target/release/bundle -maxdepth 2 -type f \
-            \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.sig' \) \
-            -exec cp {} packages/ \;
+          sh scripts/build-arch-package.sh packages/Chompy-Arch.pkg.tar.zst
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri signer sign --app-version "${GITHUB_REF_NAME#v}" packages/Chompy-Arch.pkg.tar.zst > /dev/null
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Chompy-${{ matrix.name }}

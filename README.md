@@ -6,6 +6,35 @@ Lightweight, calm video player for Windows and Linux. No account needed, no Shor
 
 Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no comments, no suggestions, no autoplay.
 
+## Download
+
+| System | File |
+| --- | --- |
+| Windows | [Chompy-Windows.exe](https://github.com/F14v1o/Chompy/releases/latest/download/Chompy-Windows.exe) |
+| Arch | [Chompy-Arch.pkg.tar.zst](https://github.com/F14v1o/Chompy/releases/latest/download/Chompy-Arch.pkg.tar.zst) |
+| Debian, Ubuntu, Mint | [Chompy-Debian.deb](https://github.com/F14v1o/Chompy/releases/latest/download/Chompy-Debian.deb) |
+| Fedora | [Chompy-Fedora.rpm](https://github.com/F14v1o/Chompy/releases/latest/download/Chompy-Fedora.rpm), needs mpv and ffmpeg from RPM Fusion |
+| Any other Linux | [Chompy-Linux.AppImage](https://github.com/F14v1o/Chompy/releases/latest/download/Chompy-Linux.AppImage) |
+
+**Windows:** Open the file and follow the steps. Windows may warn that the publisher is unknown, because the installer has no paid certificate. "More info" and "Run anyway" continue.
+
+**Arch:** Run this in the folder with the file:
+
+```sh
+sudo pacman -U Chompy-Arch.pkg.tar.zst
+```
+
+**AppImage:** Allow the file to run, then open it:
+
+```sh
+chmod +x Chompy-Linux.AppImage
+./Chompy-Linux.AppImage
+```
+
+Everything the app needs is included or installed along with it. On first start, it fetches yt-dlp, which finds the videos, and keeps it up to date by itself. Chompy also tells you about its own new versions.
+
+## Features
+
 - **Home:** Subscribe to channels without an account. Their new videos appear on the start page, newest first and without Shorts.
 - **Mini player:** Keep a video playing in the corner while you browse.
 - **Playlists:** Save videos with the plus on a thumbnail or below the player.
@@ -16,8 +45,6 @@ Search or paste a link, and the video plays inside the app. Nothing else is show
 - **Profile:** A name and picture that are stored on your computer and only shown to people you watch together with.
 - **Updates:** Chompy tells you about new versions and installs them when you want. This can be turned off.
 - **Light and dark mode** with seven accent colors
-
-Status: early development. There is no public release yet.
 
 ## Keyboard shortcuts
 
@@ -31,17 +58,6 @@ Status: early development. There is no public release yet.
 | F or double-click | Full screen |
 | I | Mini player |
 | Esc | Leave full screen, then go back |
-
-## Install
-
-The finished packages contain everything they need. On first start, the app downloads yt-dlp, which finds the videos, and keeps it up to date by itself.
-
-| System | Package |
-| --- | --- |
-| Windows | `.exe` |
-| Arch and all other distributions | `.AppImage` |
-| Debian, Ubuntu, Mint | `.deb`, or `.AppImage` |
-| Fedora | `.rpm` with mpv and ffmpeg from RPM Fusion, or `.AppImage` |
 
 ## Run from source
 
@@ -62,61 +78,6 @@ Tests: run `cargo test` in `src-tauri`. Add `-- --include-ignored` for the tests
 
 Copies built this way do not update themselves. Use `git pull` instead.
 
-## Structure
-
-| File | Purpose |
-| --- | --- |
-| `src/App.tsx` | Window frame, search and navigation |
-| `src/Sidebar.tsx` | Navigation and list of channels |
-| `src/Feed.tsx` | Start page with new videos |
-| `src/Channels.tsx` | Channel list and channel page |
-| `src/Playlists.tsx` | Playlist overview and playlist page |
-| `src/Save.tsx` | Puts videos into playlists |
-| `src/Videos.tsx` | Videos as a grid or as rows |
-| `src/Recommended.tsx` | Recommendations on the start page |
-| `src/Downloads.tsx` | Downloads and own videos |
-| `src/Together.tsx` | Watching together |
-| `src/Profile.tsx` | Name and picture |
-| `src/Updates.tsx` | Notice about new versions |
-| `src/SettingsPage.tsx` | Import, appearance and other settings |
-| `src/Watch.tsx` | Video view and mini player |
-| `src/WindowControls.tsx` | Buttons to minimize, maximize and close |
-| `src/Controls.tsx` | Player controls |
-| `src/Legal.tsx` | Legal page |
-| `src-tauri/src/link.rs` | Validates links and extracts the video ID |
-| `src-tauri/src/videos.rs` | Searches with yt-dlp and filters out Shorts |
-| `src-tauri/src/feed.rs` | Looks for new videos of subscribed channels |
-| `src-tauri/src/library.rs` | Stores subscriptions in a local database |
-| `src-tauri/src/playlists.rs` | Stores playlists in the same database |
-| `src-tauri/src/import.rs` | Reads the ZIP file from Google Takeout |
-| `src-tauri/src/details.rs` | Looks up channel pictures and video titles |
-| `src-tauri/src/recommend.rs` | Collects recommendations |
-| `src-tauri/src/downloads.rs` | Downloads videos one after another |
-| `src-tauri/src/files.rs` | Lists the video folder and makes previews |
-| `src-tauri/src/together.rs` | Encrypted connection between the people in a session |
-| `src-tauri/src/company.rs` | Keeps playback in sync in a session |
-| `src-tauri/src/programs.rs` | Finds the included programs and keeps yt-dlp up to date |
-| `src-tauri/src/updates.rs` | Installs new versions of the app |
-| `src-tauri/src/tools.rs` | Finds mpv, yt-dlp and the JavaScript runtime |
-| `src-tauri/src/player.rs` | Runs mpv and reports its state |
-| `src-tauri/src/ipc.rs` | Sends commands to mpv |
-| `src-tauri/src/video_window.rs` | Embeds the video into the app window |
-
-GitHub Actions builds the packages on every push to `main`. They are listed under "Artifacts" of each run. A second workflow installs the app on Windows, plays a video and updates it.
-
-## Publish a version
-
-Once, before the first release:
-
-1. Run `npx @tauri-apps/cli signer generate -w ~/chompy.key` and keep the file and its password safe. Without them, installed copies can never be updated again. Do not commit the key.
-2. In the repository settings under "Secrets and variables", "Actions", add the secrets `TAURI_SIGNING_PRIVATE_KEY` (content of `chompy.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variable `UPDATE_PUBLIC_KEY` (content of `chompy.key.pub`).
-
-For every version:
-
-1. Run the workflow "Check signing keys" once after changing a key. Raise the version in `package.json` and commit it.
-2. Push a matching tag, for example `v0.2.0`. GitHub Actions creates a draft release with signed packages.
-3. Check the draft and publish it. Installed copies find it within six hours. They can only read it if the repository is public.
-
 ## Your data
 
 Subscriptions, playlists and history stay on your computer, in a single file:
@@ -125,6 +86,8 @@ Subscriptions, playlists and history stay on your computer, in a single file:
 | --- | --- |
 | Linux | `~/.local/share/io.github.f14v1o.chompy/library.db` |
 | Windows | `%APPDATA%\io.github.f14v1o.chompy\library.db` |
+
+There is no server of Chompy, and nothing about you is collected. Searching, pictures and playback connect your computer directly to YouTube, which sees your IP address, as it would in a browser. yt-dlp and new versions of the app come from GitHub.
 
 Watching together connects the computers directly where possible, and through public relays of the [iroh](https://www.iroh.computer) project otherwise. The connection is end-to-end encrypted. The people in a session can find out each other's IP address, so only share the code with people you trust.
 

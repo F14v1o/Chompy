@@ -18,6 +18,12 @@
           "/usr/bin/mpv": "/usr/bin/mpv",
           "/usr/bin/ffmpeg": "/usr/bin/ffmpeg"
         }
+      },
+      "pacman": {
+        "pkgname": "chompy",
+        "provides": [],
+        "conflicts": [],
+        "depends": ["mpv", "ffmpeg"]
       }
     }
   }
