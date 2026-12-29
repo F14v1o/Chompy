@@ -46,7 +46,24 @@ openbox >/dev/null 2>&1 &
 (cd /test && python3 -m http.server 8899 --bind 127.0.0.1 >/dev/null 2>&1) &
 shot() { import -window root "/test/screenshots/$1.png"; }
 click() { xdotool mousemove "$1" "$2" click 1; }
-fail() { echo "$1"; shot failed; cat /tmp/chompy.log; exit 1; }
+# The log of a failed test also holds the screen, as a small picture.
+fail() {
+    echo "$1"
+    shot failed
+    cat /tmp/chompy.log
+    pgrep -a mpv || echo "mpv is not running."
+    find ~/Videos/Chompy -type f -size +0
+    echo "screen:"
+    convert /test/screenshots/failed.png -resize 50% -quality 50 jpg:- | base64
+    exit 1
+}
+plays() {
+    for _ in $(seq 20); do
+        pgrep -a mpv | grep -q "$1" && return
+        sleep 1
+    done
+    return 1
+}
 start() {
     chompy >>/tmp/chompy.log 2>&1 &
     sleep "$1"
@@ -73,9 +90,9 @@ click 126 268
 sleep 5
 shot downloads
 click 433 384
-sleep 6
+plays "Test clip" || fail "The video does not play."
+sleep 3
 shot playing
-pgrep -a mpv | grep -q "Test clip" || fail "The video does not play."
 echo "ok: the clip plays"
 click 57 21
 sleep 2
@@ -87,9 +104,9 @@ click 126 222
 sleep 3
 shot songs
 click 367 385
-sleep 6
+plays "Test song" || fail "The song does not play."
+sleep 3
 shot song
-pgrep -a mpv | grep -q "Test song" || fail "The song does not play."
 echo "ok: the song plays"
 
 player() { xdotool search --onlyvisible --name '^ChompyMusic$' 2>/dev/null; }
