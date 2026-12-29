@@ -172,7 +172,10 @@ fn set_outline(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<
         })
         .collect();
     let region = Region::create_rectangles(&rows);
-    window.gtk_window()?.shape_combine_region(Some(&region));
+    let window = window.gtk_window()?;
+    window.shape_combine_region(Some(&region));
+    // The outline only reaches the screen the next time something is drawn.
+    window.queue_draw();
     Ok(())
 }
 

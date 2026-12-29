@@ -41,8 +41,12 @@ function Overlay() {
     };
   }, []);
 
-  // After the content has changed, so there is never an empty place.
-  useEffect(() => void expandOverlay(expanded).catch(console.warn), [expanded]);
+  // After the content has changed, so there is never an empty place. One after
+  // the other, because otherwise a quick change can overtake the one before it.
+  const outline = useRef(Promise.resolve<unknown>(undefined));
+  useEffect(() => {
+    outline.current = outline.current.then(() => expandOverlay(expanded)).catch(console.warn);
+  }, [expanded]);
 
   const dragging = useRef(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);
@@ -163,6 +167,10 @@ function Overlay() {
     </main>
   );
 }
+
+// Nothing can be dropped anywhere. Text and pictures would only get in the way of
+// moving the window.
+document.addEventListener("dragstart", (event) => event.preventDefault());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
