@@ -319,6 +319,8 @@ async fn follow(app: AppHandle, mut positions: watch::Receiver<Option<(Position,
                 received.elapsed().as_secs_f64() * position.speed
             };
             let mut target = position.clone();
+            // Comes from another computer, so it is kept to what this app offers.
+            target.speed = target.speed.clamp(0.25, 4.0);
             target.seconds += passed;
             let correction = correct(&target, &state, live, recently);
             if let Some(seconds) = correction.jump {

@@ -105,12 +105,11 @@ impl Library {
 
     pub(crate) fn prepare(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", true)?;
-        let version: usize =
-            connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
+        let version: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        for (number, migration) in (1u32..).zip(MIGRATIONS).skip(version as usize) {
             let transaction = connection.transaction()?;
             transaction.execute_batch(migration)?;
-            transaction.pragma_update(None, "user_version", index + 1)?;
+            transaction.pragma_update(None, "user_version", number)?;
             transaction.commit()?;
         }
         Ok(Self(Mutex::new(connection)))

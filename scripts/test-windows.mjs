@@ -94,6 +94,9 @@ spawn(join(APP, "chompy.exe"), {
   stdio: "ignore",
 }).unref();
 const run = await connect();
+await until("the page is ready", 30, () =>
+  run("Boolean(window.__TAURI_INTERNALS__?.invoke && document.querySelector('main'))"),
+);
 
 await run(invoke("prepare_programs"));
 const report = await run(invoke("check_tools"));

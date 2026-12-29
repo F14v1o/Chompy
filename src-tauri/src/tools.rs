@@ -114,6 +114,21 @@ impl Tools {
     }
 }
 
+/// Options for mpv when it opens a file that anyone may have made.
+///
+/// Some formats are lists of other files and addresses, whatever the name says.
+/// A prepared "video" could use them to open files of this computer or to
+/// contact others, so only formats that contain the video itself are allowed.
+pub const ONLY_VIDEOS: [&str; 7] = [
+    "--ytdl=no",
+    "--demuxer=lavf",
+    "--demuxer-lavf-o-append=format_whitelist=mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegvideo",
+    "--demuxer-lavf-o-append=protocol_whitelist=file,http,tcp",
+    "--ordered-chapters=no",
+    "--access-references=no",
+    "--sub-auto=no",
+];
+
 /// Builds a command with a clean environment.
 ///
 /// Inside an AppImage, variables like LD_LIBRARY_PATH point to bundled

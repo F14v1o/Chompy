@@ -34,7 +34,7 @@ use tokio::{
 
 use crate::link;
 
-const PROTOCOL: &[u8] = b"chompy/together/1";
+const PROTOCOL: &[u8] = b"chompy/together/2";
 pub const MAX_PEOPLE: usize = 5;
 /// Letters and digits that are not mistaken for one another.
 const ALPHABET: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -290,20 +290,47 @@ pub fn new_key() -> String {
     bytes[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The public half of this key can be seen by others. Deriving it is slow on
-/// purpose, so that nobody can find the code by trying all of them.
-fn key_from_code(code: &str) -> SecretKey {
-    let params = Params::new(64 * 1024, 3, 1, Some(32)).expect("valid parameters");
-    let mut key = [0; 32];
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(code.as_bytes(), PROTOCOL, &mut key)
-        .expect("valid lengths");
-    SecretKey::from_bytes(&key)
+/// Everything that follows from a code.
+struct Secrets {
+    /// The key of the host. Guests recognise the host by its public half.
+    host: SecretKey,
+    /// Shows the host that a guest knows the code. The public half of the key
+    /// is not enough for that, because it is visible while connecting.
+    proof: Proof,
 }
 
-async fn host_key(code: &str) -> SecretKey {
+type Proof = [u8; 32];
+
+/// Takes the same time wherever the first difference is.
+fn is_same(a: &Proof, b: &Proof) -> bool {
+    a.iter().zip(b).fold(0, |all, (a, b)| all | (a ^ b)) == 0
+}
+
+/// The first message of a guest.
+#[derive(Deserialize, Serialize)]
+struct Hello {
+    proof: Proof,
+    profile: Profile,
+}
+
+/// The public half of this key can be seen by others. Deriving it is slow on
+/// purpose, so that nobody can find the code by trying all of them.
+fn secrets_from_code(code: &str) -> Secrets {
+    let params = Params::new(64 * 1024, 3, 1, Some(64)).expect("valid parameters");
+    let mut bytes = [0; 64];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(code.as_bytes(), PROTOCOL, &mut bytes)
+        .expect("valid lengths");
+    let (key, proof) = bytes.split_at(32);
+    Secrets {
+        host: SecretKey::from_bytes(key.try_into().expect("32 bytes")),
+        proof: proof.try_into().expect("32 bytes"),
+    }
+}
+
+async fn secrets(code: &str) -> Secrets {
     let code = code.to_owned();
-    tokio::task::spawn_blocking(move || key_from_code(&code))
+    tokio::task::spawn_blocking(move || secrets_from_code(&code))
         .await
         .expect("deriving a key does not fail")
 }
@@ -520,7 +547,8 @@ impl Session {
         profile: Profile,
         updates: UnboundedSender<Update>,
     ) -> Result<Self, String> {
-        let endpoint = endpoint().secret_key(host_key(code).await);
+        let Secrets { host, proof } = secrets(code).await;
+        let endpoint = endpoint().secret_key(host);
         let endpoint = endpoint.alpns(vec![PROTOCOL.to_vec()]).bind().await;
         let endpoint = endpoint.map_err(no_connection)?;
         // Others can only find this computer once it is online.
@@ -528,15 +556,16 @@ impl Session {
             endpoint.close().await;
             return Err("There is no connection to the internet.".into());
         }
-        Self::host_on(endpoint, profile, updates).await
+        Self::host_on(endpoint, proof, profile, updates).await
     }
 
     async fn host_on(
         endpoint: Endpoint,
+        proof: Proof,
         profile: Profile,
         updates: UnboundedSender<Update>,
     ) -> Result<Self, String> {
-        Self::start(|actions, files| host(endpoint, profile, actions, files, updates))
+        Self::start(|actions, files| host(endpoint, proof, profile, actions, files, updates))
             .await
             .map_err(no_connection)
     }
@@ -546,14 +575,16 @@ impl Session {
         profile: Profile,
         updates: UnboundedSender<Update>,
     ) -> Result<Self, String> {
-        let address = host_key(code).await.public().into();
+        let Secrets { host, proof } = secrets(code).await;
+        let address = host.public().into();
         let endpoint = endpoint().bind().await.map_err(no_connection)?;
-        Self::join_on(endpoint, address, profile, updates).await
+        Self::join_on(endpoint, address, proof, profile, updates).await
     }
 
     async fn join_on(
         endpoint: Endpoint,
         host: EndpointAddr,
+        proof: Proof,
         profile: Profile,
         updates: UnboundedSender<Update>,
     ) -> Result<Self, String> {
@@ -567,7 +598,10 @@ impl Session {
             let guest = Guest {
                 endpoint,
                 host,
-                profile: profile.cleaned(),
+                hello: Hello {
+                    proof,
+                    profile: profile.cleaned(),
+                },
                 files,
                 updates,
             };
@@ -658,13 +692,14 @@ impl Guests {
 
 async fn host(
     endpoint: Endpoint,
+    proof: Proof,
     profile: Profile,
     mut actions: UnboundedReceiver<Action>,
     files: Arc<Files>,
     updates: UnboundedSender<Update>,
 ) {
     let (events, mut from_guests) = mpsc::unbounded_channel();
-    let accepting = tokio::spawn(accept(endpoint.clone(), events));
+    let accepting = tokio::spawn(accept(endpoint.clone(), proof, events));
     let mut guests = Guests {
         room: Room::new(profile),
         connected: HashMap::new(),
@@ -731,15 +766,19 @@ async fn write(mut stream: SendStream, mut messages: UnboundedReceiver<Arc<ToGue
     }
 }
 
-async fn accept(endpoint: Endpoint, events: UnboundedSender<FromGuest>) {
+async fn accept(endpoint: Endpoint, proof: Proof, events: UnboundedSender<FromGuest>) {
     while let Some(incoming) = endpoint.accept().await {
         let events = events.clone();
         tokio::spawn(async move {
             let connection = timeout(PATIENCE, incoming).await.ok()?.ok()?;
             let (stream, mut actions) =
                 timeout(PATIENCE, connection.accept_bi()).await.ok()?.ok()?;
-            let profile = timeout(PATIENCE, receive(&mut actions)).await.ok()?.ok()?;
-            let joined = FromGuest::Joined(connection.clone(), stream, profile);
+            let hello: Hello = timeout(PATIENCE, receive(&mut actions)).await.ok()?.ok()?;
+            if !is_same(&hello.proof, &proof) {
+                connection.close(ENDED.into(), b"wrong code");
+                return None;
+            }
+            let joined = FromGuest::Joined(connection.clone(), stream, hello.profile);
             events.send(joined).ok()?;
             while let Ok(action) = receive(&mut actions).await {
                 let action = FromGuest::Action(connection.clone(), action);
@@ -755,7 +794,7 @@ async fn accept(endpoint: Endpoint, events: UnboundedSender<FromGuest>) {
 struct Guest {
     endpoint: Endpoint,
     host: EndpointAddr,
-    profile: Profile,
+    hello: Hello,
     files: Arc<Files>,
     updates: UnboundedSender<Update>,
 }
@@ -809,7 +848,7 @@ impl Guest {
         let Ok((mut to_host, mut from_host)) = connection.open_bi().await else {
             return over(connection).await;
         };
-        if send(&mut to_host, &self.profile).await.is_err() {
+        if send(&mut to_host, &self.hello).await.is_err() {
             return over(connection).await;
         }
         self.files.set_source(Some(connection.clone()));
@@ -1088,6 +1127,8 @@ mod tests {
         assert_eq!(message.as_deref(), Some("The session was ended."));
     }
 
+    const PROOF: Proof = [7; 32];
+
     async fn offline() -> Endpoint {
         let endpoint = endpoint().relay_mode(iroh::RelayMode::Disabled);
         let endpoint = endpoint.clear_address_lookup();
@@ -1110,17 +1151,41 @@ mod tests {
         let endpoint = offline().await;
         let address = local(&endpoint);
         let (sender, updates) = mpsc::unbounded_channel();
-        let host = Session::host_on(endpoint, profile("Host"), sender).await;
+        let host = Session::host_on(endpoint, PROOF, profile("Host"), sender).await;
         let host = (host.unwrap(), updates);
         let mut guests = Vec::new();
         for name in ["Anna", "Ben"] {
             let (sender, updates) = mpsc::unbounded_channel();
             let address = address.clone();
-            let guest = Session::join_on(offline().await, address, profile(name), sender).await;
+            let guest =
+                Session::join_on(offline().await, address, PROOF, profile(name), sender).await;
             guests.push((guest.unwrap(), updates));
         }
         let ben = guests.pop().unwrap();
         watch_together(host, guests.pop().unwrap(), ben).await;
+    }
+
+    /// The address of a host can be seen by others, so it must not be enough.
+    #[tokio::test]
+    async fn turns_people_without_the_code_away() {
+        let endpoint = offline().await;
+        let address = local(&endpoint);
+        let (sender, mut at_host) = mpsc::unbounded_channel();
+        let _host = Session::host_on(endpoint, PROOF, profile("Host"), sender).await;
+        let (sender, mut updates) = mpsc::unbounded_channel();
+        let mut wrong = PROOF;
+        wrong[31] ^= 1;
+        let guest = Session::join_on(offline().await, address, wrong, profile("Eve"), sender);
+        let _guest = guest.await;
+        let seen = until(&mut updates, |update| match update {
+            Update::Ended(_) => Some(false),
+            Update::Room { .. } | Update::Position(_) => Some(true),
+            Update::Reconnecting => None,
+        });
+        assert!(!seen.await);
+        while let Ok(update) = at_host.try_recv() {
+            assert!(matches!(update, Update::Room { room, .. } if room.members.len() == 1));
+        }
     }
 
     #[tokio::test]
@@ -1128,12 +1193,13 @@ mod tests {
         let endpoint = offline().await;
         let address = local(&endpoint);
         let (sender, _updates) = mpsc::unbounded_channel();
-        let _host = Session::host_on(endpoint, profile("Host"), sender).await;
+        let _host = Session::host_on(endpoint, PROOF, profile("Host"), sender).await;
         let mut guests = Vec::new();
         for people in 2..=6 {
             let (sender, mut updates) = mpsc::unbounded_channel();
             let address = address.clone();
-            let guest = Session::join_on(offline().await, address, profile("G"), sender).await;
+            let guest =
+                Session::join_on(offline().await, address, PROOF, profile("G"), sender).await;
             if people <= MAX_PEOPLE {
                 until(&mut updates, room_with(people)).await;
             } else {

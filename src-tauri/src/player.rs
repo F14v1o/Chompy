@@ -338,6 +338,9 @@ fn mpv_args(
         // Other outputs, such as SDL, ignore `--wid` and open their own window.
         args.push("--vo=gpu,x11".into());
     }
+    if !matches!(source, Source::Online(_)) {
+        args.extend(tools::ONLY_VIDEOS.map(String::from));
+    }
     args.extend(["--".into(), source.address()]);
     args
 }
