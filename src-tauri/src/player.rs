@@ -347,6 +347,8 @@ fn mpv_args(
         "--msg-level=all=error".into(),
         "--title=Chompy".into(),
         "--audio-client-name=Chompy".into(),
+        // Without a sound device a song would end at once, while a video goes on.
+        "--audio-fallback-to-null=yes".into(),
     ];
     args.extend(window.map(|id| format!("--wid={id}")));
     if options.audio {
