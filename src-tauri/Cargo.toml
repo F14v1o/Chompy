@@ -32,13 +32,14 @@ which = "8"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 raw-window-handle = "0.6"
 tempfile = "3.27.0"
 x11rb = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.192"

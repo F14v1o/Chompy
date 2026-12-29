@@ -238,6 +238,7 @@ export type Place = { x: number; y: number };
 export const showOverlay = (place: Place | null) => invoke("show_overlay", { place });
 export const hideOverlay = () => invoke("hide_overlay");
 export const closeOverlay = () => invoke("close_overlay");
+export const expandOverlay = (expanded: boolean) => invoke("expand_overlay", { expanded });
 
 export function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));

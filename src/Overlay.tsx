@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StrictMode, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/figtree";
-import { control, formatTime } from "./api";
+import { control, expandOverlay, formatTime } from "./api";
 import Icon from "./Icons";
 import { OVERLAY_PLACE, type OverlayCommand, type OverlayState } from "./overlayState";
 import { targetKey } from "./player";
@@ -40,6 +40,9 @@ function Overlay() {
       void listener.then((unlisten) => unlisten());
     };
   }, []);
+
+  // After the content has changed, so there is never an empty place.
+  useEffect(() => void expandOverlay(expanded).catch(console.warn), [expanded]);
 
   const dragging = useRef(false);
   const pressed = useRef<{ x: number; y: number } | null>(null);

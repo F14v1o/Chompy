@@ -604,6 +604,7 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "csv",
+ "gtk",
  "iroh",
  "libc",
  "raw-window-handle",

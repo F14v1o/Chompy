@@ -1,6 +1,7 @@
-/* The floating player. The window around it is transparent and always has the
-   size of the larger player, so nothing jumps or gets cut off. */
-:root, body { height: 100%; overflow: hidden; background: transparent; }
+/* The floating player. Its window always has the size of the larger player and
+   is cut to the outline of what is shown, see overlay.rs. */
+:root { --player: light-dark(#fff, #08090d); }
+:root, body { height: 100%; overflow: hidden; background: var(--player); }
 #root { display: grid; place-items: center; height: 100%; }
 .overlay {
   display: flex;
@@ -13,11 +14,9 @@
   overflow: hidden;
   user-select: none;
   cursor: default;
-  background: light-dark(rgb(255 255 255 / 0.95), rgb(8 9 13 / 0.94));
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: inset 0 1px 0 var(--glass-edge);
-  transition: width 0.12s, height 0.12s;
 }
 .overlay[data-expanded="true"] { width: 284px; height: 104px; }
 .overlay .row { display: flex; align-items: center; flex: none; gap: 10px; min-width: 0; }

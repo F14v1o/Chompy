@@ -630,7 +630,8 @@ fn main() {
             can_blur,
             overlay::show_overlay,
             overlay::hide_overlay,
-            overlay::close_overlay
+            overlay::close_overlay,
+            overlay::expand_overlay
         ])
         .on_window_event(|window, event| {
             // The app ends with its main window, whatever else is open.

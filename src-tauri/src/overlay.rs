@@ -2,7 +2,10 @@
 //!
 //! It is a window of its own and only exists while it is turned on and a song
 //! is loaded, so it costs nothing otherwise. The window never changes its size
-//! or place by itself. What grows under the pointer is drawn inside of it.
+//! or place by itself. Only its outline grows under the pointer.
+//!
+//! It is cut to shape instead of being transparent. With some graphics drivers,
+//! WebKitGTK clears transparent windows and then only draws what has changed.
 
 use std::time::Duration;
 
@@ -13,8 +16,11 @@ use tauri::{
 };
 
 const LABEL: &str = "overlay";
-/// Large enough for the player under the pointer. The rest is transparent.
+/// The size under the pointer, which is also the size of the window.
 const SIZE: LogicalSize<f64> = LogicalSize::new(284.0, 104.0);
+/// The size otherwise, in the middle of the window. The styles have the same.
+const RESTING: LogicalSize<f64> = LogicalSize::new(248.0, 56.0);
+const RADIUS: f64 = 16.0;
 /// Distance to the edges of the screen when it appears for the first time.
 const MARGIN: f64 = 6.0;
 /// Leaves room for a taskbar.
@@ -99,7 +105,6 @@ fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .title("ChompyMusic")
         .inner_size(SIZE.width, SIZE.height)
         .decorations(false)
-        .transparent(true)
         .shadow(false)
         // GTK ignores the size of windows that cannot be resized. There, equal
         // limits keep the size instead.
@@ -120,7 +125,85 @@ fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         window.set_max_size(Some(SIZE))?;
     }
     window.set_size(SIZE)?;
+    cut(&window, false)?;
     Ok(window)
+}
+
+/// Makes the player larger while the pointer is on it.
+#[tauri::command]
+pub async fn expand_overlay(app: AppHandle, expanded: bool) -> Result<(), String> {
+    window(&app)
+        .map_or(Ok(()), |window| cut(&window, expanded))
+        .map_err(|error| error.to_string())
+}
+
+/// Cuts the window to the outline of the player. Clicks beside it reach what is
+/// below.
+fn cut(window: &WebviewWindow, expanded: bool) -> tauri::Result<()> {
+    let size = if expanded { SIZE } else { RESTING };
+    let handle = window.clone();
+    window.run_on_main_thread(move || {
+        if let Err(error) = set_outline(&handle, size) {
+            eprintln!("The floating player could not be cut to shape: {error}");
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn set_outline(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<()> {
+    use gtk::{
+        cairo::{RectangleInt, Region},
+        prelude::WidgetExt,
+    };
+
+    let left = (SIZE.width - size.width) / 2.0;
+    let top = (SIZE.height - size.height) / 2.0;
+    let rows: Vec<RectangleInt> = (0..size.height as i32)
+        .map(|row| {
+            let inset = inset(f64::from(row), size.height);
+            let width = size.width as i32 - 2 * inset;
+            RectangleInt::new(left as i32 + inset, top as i32 + row, width, 1)
+        })
+        .collect();
+    let region = Region::create_rectangles(&rows);
+    window.gtk_window()?.shape_combine_region(Some(&region));
+    Ok(())
+}
+
+/// How far a row of pixels stays away from the sides, for round corners.
+#[cfg(any(target_os = "linux", test))]
+fn inset(row: f64, height: f64) -> i32 {
+    let middle = row + 0.5;
+    let from_corner = RADIUS - middle.min(height - middle);
+    if from_corner <= 0.0 {
+        return 0;
+    }
+    (RADIUS - (RADIUS * RADIUS - from_corner * from_corner).sqrt()).round() as i32
+}
+
+#[cfg(windows)]
+fn set_outline(window: &WebviewWindow, size: LogicalSize<f64>) -> tauri::Result<()> {
+    use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+
+    let scale = window.scale_factor()?;
+    let pixels = |length: f64| (length * scale).round() as i32;
+    let left = pixels((SIZE.width - size.width) / 2.0);
+    let top = pixels((SIZE.height - size.height) / 2.0);
+    let round = pixels(2.0 * RADIUS);
+    let handle = window.hwnd()?;
+    // SAFETY: The window exists, and it takes over the region.
+    unsafe {
+        let region = CreateRoundRectRgn(
+            left,
+            top,
+            left + pixels(size.width) + 1,
+            top + pixels(size.height) + 1,
+            round,
+            round,
+        );
+        SetWindowRgn(handle.0 as _, region, 1);
+    }
+    Ok(())
 }
 
 /// Where it was last, or the lower right corner of the screen with the app.
@@ -173,6 +256,14 @@ mod tests {
         width: 1920,
         height: 1080,
     };
+
+    #[test]
+    fn rounds_corners() {
+        let height = RESTING.height;
+        assert!(inset(0.0, height) > 8);
+        assert_eq!(inset(0.0, height), inset(height - 1.0, height));
+        assert_eq!(inset(RADIUS, height), 0);
+    }
 
     #[test]
     fn knows_its_screen() {
