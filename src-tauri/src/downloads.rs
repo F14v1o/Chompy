@@ -317,7 +317,7 @@ fn command(
         .args(["--match-filters", "!is_live"])
         .args(["--no-playlist", "--no-mtime", "--windows-filenames"])
         .args(["--output", "%(title).120B [%(id)s].%(ext)s"])
-        .args(["--encoding", "utf-8", "--newline", "--progress"])
+        .args(["--newline", "--progress"])
         .args(["--progress-template", PROGRESS])
         .arg("--paths")
         .arg(folder)

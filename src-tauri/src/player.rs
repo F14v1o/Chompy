@@ -4,7 +4,10 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -154,6 +157,9 @@ pub struct Player {
     bounds: Mutex<Bounds>,
     /// The name of a video that only the leader of a session may control.
     locked: Mutex<Option<String>>,
+    /// Whether the quick way was refused as a possible bot. From then on it is
+    /// left out, so the site gets no more requests than necessary.
+    refused: AtomicBool,
 }
 
 /// Where the player is, for watching together.
@@ -340,6 +346,8 @@ fn mpv_args(start: &Start, address: &Path) -> Vec<String> {
         // browser cookies that would link an account to Chompy.
         "--no-config".into(),
         "--ytdl-raw-options-append=ignore-config=".into(),
+        // Otherwise Windows damages special characters in error messages.
+        "--ytdl-raw-options-append=encoding=utf-8".into(),
         if *quick {
             "--ytdl-raw-options-append=no-js-runtimes=".into()
         } else {
@@ -404,7 +412,8 @@ pub fn play(app: &AppHandle, source: Source, options: PlayOptions) -> Result<(),
         player.window_id(app)
     };
 
-    let quick = matches!(source, Source::Online(_));
+    let refused = player.refused.load(Ordering::Relaxed);
+    let quick = matches!(source, Source::Online(_)) && !refused;
     let start = Start {
         tools,
         source,
@@ -600,6 +609,9 @@ fn watch_exit(app: &AppHandle, id: u64, start: Start, lines: mpsc::Receiver<Stri
     let what = if start.options.audio { "song" } else { "video" };
     let mut error = error;
     if !success && start.quick && !running.loaded {
+        if error.as_deref() == Some(tools::REFUSED) {
+            player.refused.store(true, Ordering::Relaxed);
+        }
         let again = Start {
             quick: false,
             ..start

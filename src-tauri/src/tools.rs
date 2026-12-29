@@ -107,6 +107,9 @@ impl Tools {
         command.args([
             "--ignore-config",
             "--no-warnings",
+            // Otherwise Windows damages special characters in error messages.
+            "--encoding",
+            "utf-8",
             "--js-runtimes",
             &self.js_runtime,
         ]);
@@ -163,9 +166,16 @@ pub fn command(program: &Path) -> Command {
     command
 }
 
+/// Shown instead of advice for the command line, such as to hand over cookies.
+pub const REFUSED: &str = "The video site takes this connection for a bot and refuses to answer. \
+    This often passes after a while. A VPN can be the reason.";
+
 /// Shortens "ERROR: [youtube] abc: Video unavailable" to the readable part.
 pub fn readable_error(line: &str) -> Option<String> {
     let (_, message) = line.split_once("ERROR: ")?;
+    if message.contains("not a bot") {
+        return Some(REFUSED.to_owned());
+    }
     let message = match message
         .strip_prefix('[')
         .and_then(|rest| rest.split_once(": "))
@@ -273,6 +283,10 @@ mod tests {
             Some("No network")
         );
         assert_eq!(readable_error("all good"), None);
+        // Some systems damage the apostrophe.
+        let line =
+            "ERROR: [youtube] abc: Sign in to confirm you\u{fffd}re not a bot. Use --cookies";
+        assert_eq!(readable_error(line).as_deref(), Some(REFUSED));
     }
 
     #[test]
