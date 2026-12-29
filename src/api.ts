@@ -114,6 +114,22 @@ export const loadRecommendations = (music: boolean) =>
 export const refreshRecommendations = (music: boolean) =>
   invoke<boolean>("refresh_recommendations", { music });
 
+/** Mirrors `Comment` in src-tauri/src/comments.rs */
+export type Comment = {
+  id: string;
+  author: string;
+  creator: boolean;
+  text: string;
+  age: string;
+  likes: string;
+  replyCount: string;
+  replies: string | null;
+};
+export type CommentPage = { comments: Comment[]; next: string | null; total: string | null };
+/** The first comments of a video, or the part that `token` stands for. */
+export const loadComments = (id: string, token?: string) =>
+  invoke<CommentPage>("comments", { id, token });
+
 export const listDownloads = () => invoke<Download[]>("downloads");
 export const download = (video: Video, music: boolean, maxHeight: number) =>
   invoke("download", { video, music, maxHeight });

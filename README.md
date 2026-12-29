@@ -4,7 +4,7 @@
 
 Lightweight, calm video player for Windows and Linux. No account needed, no Shorts.
 
-Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no comments, no suggestions, no autoplay. A switch turns the app into **ChompyMusic**, a layout made for songs.
+Search or paste a link, and the video plays inside the app. Nothing else is shown next to it: no suggestions, no autoplay, and no comments unless you turn them on for a video. A switch turns the app into **ChompyMusic**, a layout made for songs.
 
 ## Download
 
@@ -38,6 +38,7 @@ Everything the app needs is included or installed along with it. On first start,
 - **Home:** Subscribe to channels without an account. Their new videos appear on the start page, newest first and without Shorts.
 - **Tabs:** Keep several pages open. The tabs of Chompy and ChompyMusic are grouped, and one thing plays at a time.
 - **Mini player:** Keep a video playing in the corner while you browse.
+- **Comments:** Off for every video. A switch below the player loads them for the video you are watching.
 - **Playlists:** Save videos with the plus on a thumbnail or below the player.
 - **Import:** Bring your subscriptions and playlists with you, using the ZIP file from Google Takeout. The export contains no video titles, so Chompy looks them up when you open a playlist.
 - **Recommendations:** Off by default. When turned on in Settings, Home gets a second list with videos related to what you watch and search. The history for this stays on your computer.

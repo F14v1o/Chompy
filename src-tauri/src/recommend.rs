@@ -229,13 +229,15 @@ fn rank(lists: Vec<(usize, Vec<Video>)>, watched: &HashSet<String>) -> Vec<Video
         .collect()
 }
 
-fn related(agent: &Agent, video_id: &str) -> Option<Vec<Video>> {
-    let request = json!({
+/// Asks for what belongs to a video: related videos and comments. `field` is
+/// "videoId", or "continuation" for a later part of a list.
+pub fn next(agent: &Agent, field: &str, value: &str) -> Option<Value> {
+    let mut request = json!({
         "context": { "client": {
             "clientName": "WEB", "clientVersion": "2.20261220.01.00", "hl": "en"
         }},
-        "videoId": video_id,
     });
+    request[field] = value.into();
     let body = agent
         .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
         .header("Content-Type", "application/json")
@@ -245,7 +247,11 @@ fn related(agent: &Agent, video_id: &str) -> Option<Vec<Video>> {
         .body_mut()
         .read_to_string()
         .ok()?;
-    let page: Value = serde_json::from_str(&body).ok()?;
+    serde_json::from_str(&body).ok()
+}
+
+fn related(agent: &Agent, video_id: &str) -> Option<Vec<Video>> {
+    let page = next(agent, "videoId", video_id)?;
     let mut videos = Vec::new();
     collect(
         &page["contents"]["twoColumnWatchNextResults"]["secondaryResults"],

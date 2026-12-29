@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { control, formatDate, rememberVideo, setVideoBounds, type Channel } from "./api";
 import { SubscribeButton } from "./Channels";
+import Comments from "./Comments";
 import Controls from "./Controls";
 import { DownloadButton } from "./Downloads";
 import Icon from "./Icons";
@@ -39,6 +40,8 @@ export default function Watch(props: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Off for every new video, so nothing is loaded unasked. */
+  const [comments, setComments] = useState(false);
   const [quality, setQuality] = useStored<number>("quality", 1080);
 
   const stage = useRef<HTMLDivElement>(null);
@@ -121,6 +124,9 @@ export default function Watch(props: Props) {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLSelectElement) return;
       if (event.target instanceof HTMLInputElement && event.target.type === "text") return;
+      // These keys scroll the comments while they have the focus.
+      const inComments = event.target instanceof Element && event.target.closest(".comments");
+      if (inComments && ["ArrowUp", "ArrowDown"].includes(event.key)) return;
       const onButton = event.target instanceof HTMLButtonElement;
       const actions: Record<string, () => void> = {
         k: () => control({ type: "togglePause" }),
@@ -167,6 +173,7 @@ export default function Watch(props: Props) {
     };
 
   const layout = mini ? "watch mini glass" : fullscreen ? "watch fullscreen" : "watch";
+  const commentsVisible = comments && !mini && !fullscreen;
 
   const isKnown = Boolean(title);
   useEffect(() => {
@@ -188,7 +195,11 @@ export default function Watch(props: Props) {
   }, [props.remember, ready, isKnown]);
 
   return (
-    <main className={layout} aria-label="Video" onMouseMove={showControls}>
+    <main
+      className={commentsVisible ? `${layout} with-comments` : layout}
+      aria-label="Video"
+      onMouseMove={showControls}
+    >
       <div className="stage" ref={stage}>
         {status.state === "loading" && <p>Loading video…</p>}
         {status.state === "error" && (
@@ -267,6 +278,19 @@ export default function Watch(props: Props) {
               {details?.published && <span className="age">{formatDate(details.published)}</span>}
             </p>
           </div>
+          {target.id && (
+            <div className="comments-switch">
+              <span id="comments-label">Comments</span>
+              <button
+                type="button"
+                role="switch"
+                className="switch"
+                aria-checked={comments}
+                aria-labelledby="comments-label"
+                onClick={() => setComments(!comments)}
+              />
+            </div>
+          )}
           {video && (
             <button
               type="button"
@@ -289,6 +313,8 @@ export default function Watch(props: Props) {
           {saving && video && <SavePanel video={video} mode="video" />}
         </div>
       )}
+      {/* Only hidden in the corner and in fullscreen, so the place in the list is kept. */}
+      {comments && <Comments video={target.id} hidden={!commentsVisible} />}
     </main>
   );
 }
