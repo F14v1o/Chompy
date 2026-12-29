@@ -130,8 +130,9 @@ fn play(
             None => Source::Online(id.into()),
         },
     };
-    player::play(&app, &source, &options)?;
-    Ok(!matches!(source, Source::Online(_)))
+    let stored = !matches!(source, Source::Online(_));
+    player::play(&app, source, options)?;
+    Ok(stored)
 }
 
 #[tauri::command(async)]

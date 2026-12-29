@@ -10,9 +10,12 @@ use crate::{feed, library::Library, tools, videos};
 
 const AVATAR_PAUSE: Duration = Duration::from_millis(1200);
 const MAX_AVATAR_SIZE: u64 = 200_000;
-const TITLE_WORKERS: usize = 6;
+/// Together about two titles a second. Long imported playlists would otherwise
+/// cause hundreds of quick requests, which could get this computer blocked.
+const TITLE_WORKERS: usize = 2;
+const TITLE_PAUSE: Duration = Duration::from_millis(500);
 /// Small enough that titles appear in steps while a long playlist loads.
-const TITLES_AT_ONCE: u32 = 24;
+const TITLES_AT_ONCE: u32 = 12;
 
 /// Looks up missing channel pictures and keeps small copies in the library.
 /// `changed` runs after each one that was settled.
@@ -127,7 +130,9 @@ pub fn complete_playlist(library: &Library, id: i64) -> rusqlite::Result<usize> 
     let total = missing.len();
     let agent = feed::agent();
     let failed = feed::for_each(missing, TITLE_WORKERS, |video_id| {
-        let (title, channel) = title(&agent, video_id)?;
+        let found = title(&agent, video_id);
+        thread::sleep(TITLE_PAUSE);
+        let (title, channel) = found?;
         library
             .describe_video(video_id, &title, channel.as_deref())
             .ok()
